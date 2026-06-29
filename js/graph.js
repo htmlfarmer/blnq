@@ -31,6 +31,7 @@ const GraphModule = {
     this.bindEvents();
     this.buildLegend();
     this.buildTypeFilters();
+    this.loadStats();
     await this.loadGraph();
   },
 
@@ -38,6 +39,20 @@ const GraphModule = {
     this.cy = cytoscape({
       container: document.getElementById('graphCanvas'),
       style: [
+        {
+          selector: 'edge[type]',
+          style: {
+            'label': 'data(type)',
+            'font-size': '9px',
+            'color': '#8b8b9a',
+            'text-opacity': 0,
+            'text-background-color': '#12121a',
+            'text-background-shape': 'roundrectangle',
+            'text-background-padding': '3px',
+            'text-background-opacity': 0,
+            'font-family': 'Inter, sans-serif'
+          }
+        },
         {
           selector: 'node',
           style: {
@@ -228,6 +243,17 @@ const GraphModule = {
     // Double-click node → expand
     this.cy.on('dbltap', 'node', evt => {
       this.expandNode(evt.target);
+    });
+
+    // Edge hover → show label
+    this.cy.on('mouseover', 'edge', evt => {
+      evt.target.style('text-opacity', 1);
+      evt.target.style('text-background-opacity', 1);
+    });
+
+    this.cy.on('mouseout', 'edge', evt => {
+      evt.target.style('text-opacity', 0);
+      evt.target.style('text-background-opacity', 0);
     });
 
     // Search
@@ -482,6 +508,22 @@ const GraphModule = {
         this.loadGraph();
       });
     });
+  },
+
+  async loadStats() {
+    try {
+      const res = await fetch('/api/graph/stats');
+      const data = await res.json();
+      const { stats } = data;
+      document.getElementById('statUsers').textContent = stats.users || 0;
+      document.getElementById('statSubmissions').textContent = stats.submissions || 0;
+      document.getElementById('statFiles').textContent = stats.files || 0;
+      document.getElementById('statAIStudies').textContent = stats.ai_study || 0;
+      document.getElementById('statComments').textContent = stats.comment || 0;
+      document.getElementById('statCategories').textContent = stats.category || 0;
+    } catch (err) {
+      // silently fail - stats are non-critical
+    }
   },
 
   applyForceLayout() {
