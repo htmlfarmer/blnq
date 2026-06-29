@@ -35,6 +35,15 @@ const GraphModule = {
     this.loadFromHash(); // <-- add this line
     await this.loadGraph();
     this.loadAIStudies();
+
+    // Listen for STUDY_COMPLETE messages from space page
+    window.addEventListener('message', (e) => {
+      if (e.data && e.data.type === 'STUDY_COMPLETE') {
+        if (window.GraphIntegration) {
+          this.injectStudyNodes(e.data.entities, e.data.fileId, e.data.fileName);
+        }
+      }
+    });
   },
 
   setupCytoscape() {
@@ -131,6 +140,40 @@ const GraphModule = {
       loading.style.display = 'none';
     }
     this.saveToHash(); // <-- add this
+  },
+
+  injectStudyNodes(entities, fileId, fileName) {
+    if (!entities || entities.length === 0) return;
+    if (!window.GraphIntegration) return;
+
+    const formatted = window.GraphIntegration.formatEntitiesForGraph(entities, fileId, fileName);
+
+    // Check if nodes already exist (dedup)
+    const existingIds = new Set(this.cy.nodes().map(n => n.id()));
+    const newNodes = formatted.nodes.filter(n => !existingIds.has(n.data.id));
+    const newEdges = formatted.edges.filter(e => !existingIds.has(e.data.source) && !existingIds.has(e.data.target));
+
+    if (newNodes.length === 0) {
+      this.showToast('Entities already in graph', 'success');
+      return;
+    }
+
+    window.GraphIntegration.injectIntoCytoscape(this.cy, newNodes, newEdges);
+
+    // Fit to show new nodes
+    setTimeout(() => {
+      const newNodeIds = newNodes.map(n => n.data.id);
+      const newCyNodes = this.cy.nodes().filter(n => newNodeIds.includes(n.id()));
+      if (newCyNodes.length > 0) {
+        this.cy.animate({
+          fit: { eles: newCyNodes, padding: 100 },
+          duration: 400,
+          easing: 'ease-out'
+        });
+      }
+    }, 900);
+
+    this.showToast(`+${newNodes.length} entity nodes injected`, 'success');
   },
 
   renderGraph(data) {
@@ -669,7 +712,7 @@ const GraphModule = {
     document.getElementById('nodeTypeBadge').style.background = node.data('color');
 
     // Load connections
-    this.loadNodeConnections(node.id());
+    this.loadNodeConnections(node.id(), node.data('type'));
 
     panel.classList.remove('hidden');
     document.getElementById('expandBtn').disabled = false;
@@ -756,7 +799,7 @@ const GraphModule = {
     }
   },
 
-  async loadNodeConnections(nodeId) {
+  async loadNodeConnections(nodeId, nodeType) {
     try {
       const res = await fetch(`/api/graph/node/${encodeURIComponent(nodeId)}`);
       const data = await res.json();
@@ -774,6 +817,53 @@ const GraphModule = {
         </div>`;
       }
       list.innerHTML = html || '<p style="color:#8b8b9a;font-size:13px">No connections yet</p>';
+
+      // Suggested connections for ai_entity nodes
+      if (nodeType === 'ai_entity' && window.GraphIntegration) {
+        const entityNode = this.cy.$('#' + CSS.escape(nodeId));
+        const suggestions = window.GraphIntegration.findSuggestedConnections(this.cy, entityNode);
+        if (suggestions && suggestions.length > 0) {
+          const suggestionHtml = `
+            <div class="node-panel-suggestions">
+              <h3>Suggested Links</h3>
+              <div class="suggestions-list">
+                ${suggestions.map(s => `
+                  <div class="suggestion-item">
+                    <span class="suggestion-label" style="color:${s.color}">${s.label}</span>
+                    <span class="suggestion-type">${s.type}</span>
+                    <span class="suggestion-score">${s.score}%</span>
+                    <button class="connect-btn" data-target="${s.nodeId}">Connect</button>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+          list.insertAdjacentHTML('afterend', suggestionHtml);
+
+          // Wire up connect buttons
+          list.closest('.node-panel')?.querySelectorAll('.connect-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              const targetId = btn.dataset.target;
+              try {
+                await fetch('/api/graph/relate', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    sourceId: nodeId,
+                    targetId: targetId,
+                    relationshipType: 'related_to'
+                  })
+                });
+                btn.textContent = 'Connected';
+                btn.disabled = true;
+                this.loadGraph();
+              } catch (err) {
+                console.error('Failed to create connection:', err);
+              }
+            });
+          });
+        }
+      }
     } catch (err) {
       document.getElementById('connectionsList').innerHTML = '<p style="color:#ff6b35">Failed to load</p>';
     }
