@@ -481,22 +481,25 @@ const SpaceModule = {
     const viewBtn = document.getElementById('viewOnGraphBtn');
     if (viewBtn) {
       viewBtn.addEventListener('click', () => {
+        const fileId = this.lastStudyFileId;
+        if (!fileId) return;
+
+        // Build the graph node ID (file IDs are stored as 'file_<id>' in graph)
+        const graphNodeId = fileId.startsWith('file_') ? fileId : `file_${fileId}`;
+
+        // Queue entities in sessionStorage for the graph page to process on load
         const msg = {
           type: 'STUDY_COMPLETE',
           entities: this.lastStudyEntities,
-          fileId: this.lastStudyFileId,
+          fileId: graphNodeId,
           fileName: this.lastStudyFilename
         };
-        // Queue in sessionStorage for cross-tab delivery
         const queue = JSON.parse(sessionStorage.getItem('study_complete_queue') || '[]');
         queue.push(msg);
         sessionStorage.setItem('study_complete_queue', JSON.stringify(queue));
-        window.dispatchEvent(new StorageEvent('storage', {
-          key: 'study_complete_queue',
-          newValue: JSON.stringify(queue)
-        }));
-        window.postMessage(msg, '*');
-        this.showToast('Opening in graph...', 'success');
+
+        // Navigate to /graph centered on this file, with entities queued for injection
+        window.open(`/graph#${encodeURIComponent(JSON.stringify({ center: graphNodeId }))}`, '_blank');
       });
     }
   },

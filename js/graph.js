@@ -47,10 +47,34 @@ const GraphModule = {
     });
 
     // Process queued STUDY_COMPLETE messages from sessionStorage (cross-tab)
-    this._processStudyQueue();
+    // Called after loadGraph so entities are injected after the graph is rendered
     window.addEventListener('storage', (e) => {
       if (e.key === 'study_complete_queue' && e.newValue) {
         this._processStudyQueue();
+      }
+    });
+
+    // Re-process queue after graph loads (entities need graph to exist before injection)
+    this._origLoadGraph = this.loadGraph;
+    this.loadGraph = async (...args) => {
+      await this._origLoadGraph.apply(this, args);
+      // After graph loads with center node from hash, select it and process queued entities
+      if (this.selectedNode) {
+        const node = this.cy.getElementById(this.selectedNode);
+        if (node.length > 0) {
+          this.selectNode(node);
+          this.cy.center(node);
+        }
+      }
+      this._processStudyQueue();
+    };
+
+    // Handle hash changes (e.g., navigating to a different file center)
+    window.addEventListener('hashchange', () => {
+      const prev = this.selectedNode;
+      this.loadFromHash();
+      if (this.selectedNode && this.selectedNode !== prev) {
+        this.loadGraph();
       }
     });
   },
