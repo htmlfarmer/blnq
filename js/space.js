@@ -113,7 +113,7 @@ const SpaceModule = {
             reject(new Error('Upload timed out'));
           });
 
-          xhr.open('POST', '/api/space/files');
+          xhr.open('POST', '/api/space/upload');
           xhr.send(formData);
         });
       } catch (error) {
@@ -271,22 +271,66 @@ const SpaceModule = {
       // Display content preview
       this.showStudyContent(content);
 
-      // Send to AI analysis
+      // Send to AI analysis via streaming Ollama endpoint
       try {
-        const analysisResponse = await fetch('/api/minimax/study', {
+        let fullResponse = '';
+        const streamResponse = await fetch('/api/study/stream', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ filename, content })
+          body: JSON.stringify({ content, filename, username })
         });
 
-        if (analysisResponse.ok) {
-          const analysis = await analysisResponse.json();
-          this.showStudyResult(analysis.result || analysis.analysis || analysis);
-        } else {
-          this.showStudyError('AI analysis failed. Content is still displayed above.');
+        if (!streamResponse.ok) {
+          throw new Error('Stream request failed');
         }
+
+        const reader = streamResponse.body.getReader();
+        const decoder = new TextDecoder();
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          const chunk = decoder.decode(value, { stream: true });
+          const lines = chunk.split('\n').filter(l => l.trim());
+
+          for (const line of lines) {
+            try {
+              const parsed = JSON.parse(line);
+              if (parsed.text) {
+                fullResponse += parsed.text;
+                // Live update placeholder with accumulating text
+                const placeholder = document.getElementById('study-result-placeholder');
+                if (placeholder) {
+                  placeholder.innerHTML = `<strong>AI Analysis:</strong>\n\n${this.escapeHtml(fullResponse)}`;
+                }
+              }
+              if (parsed.error) {
+                console.warn('Stream error:', parsed.error);
+              }
+            } catch (e) {
+              // Skip malformed JSON lines
+            }
+          }
+        }
+
+        // Extract entities from fullResponse
+        const entityMatch = fullResponse.match(/\{"entities":\[[\s\S]*?\]\}/);
+        let entities = [];
+        if (entityMatch) {
+          try {
+            const parsed = JSON.parse(entityMatch[0]);
+            entities = parsed.entities || [];
+          } catch (e) {
+            console.warn('Failed to parse entity JSON:', e);
+          }
+        }
+        this.lastStudyEntities = entities;
+        this.lastStudyFileId = data.id || null;
+
+        this.showStudyResult(fullResponse);
       } catch (aiError) {
         this.showStudyError('AI analysis failed. Content is still displayed above.');
       }
@@ -324,6 +368,14 @@ const SpaceModule = {
       placeholder.style.display = 'block';
     }
     this.showToast('Study complete', 'success');
+    if (this.lastStudyEntities && this.lastStudyEntities.length > 0) {
+      window.postMessage({
+        type: 'STUDY_COMPLETE',
+        entities: this.lastStudyEntities,
+        fileId: this.lastStudyFileId || null,
+        fileName: this.lastStudyFilename || ''
+      }, '*');
+    }
   },
 
   retryStudy() {

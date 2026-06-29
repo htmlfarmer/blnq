@@ -928,7 +928,16 @@ app.post('/api/study/stream', async (req, res) => {
   const SPACE_DIR = process.env.SPACE_DIR || '/var/www/vhosts/blnq.org/public_html/space';
 
   const truncated = String(content).slice(0, 40000);
-  const prompt = `You are an AI study assistant. Analyze the following document called "${filename}" and provide:\n1. A brief summary (2-3 sentences)\n2. Key points (bulleted list)\n3. Any concerns, errors, or suggestions\n\nDocument:\n${truncated}`;
+  const prompt = `You are an AI study assistant. Analyze the following document called "${filename}" and provide:
+1. A brief summary (2-3 sentences)
+2. Key points (bulleted list)
+3. Any concerns, errors, or suggestions
+
+Document:
+${truncated}
+
+After your analysis, respond with one JSON block like:
+{"entities":[{"type":"skill","label":"Python","weight":0.9},{"type":"experience","label":"Software Engineer","weight":0.8},{"type":"education","label":"MIT","weight":0.7}]}`;
 
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
