@@ -404,16 +404,70 @@ async function getCommentEdges() {
   }));
 }
 
+// Get related_to edges by analyzing file/submission keyword and category similarity
+async function getRelatedToEdges() {
+  // For files that have content we can analyze, find related files
+  // This is a lightweight approach: check if files share similar category tags or keywords
+  const edges = [];
+
+  try {
+    // Get all file nodes
+    const files = await getFileNodes(100);
+
+    // Simple keyword-based relation: files in same category with similar names
+    for (let i = 0; i < files.length; i++) {
+      for (let j = i + 1; j < files.length; j++) {
+        const f1 = files[i];
+        const f2 = files[j];
+
+        // Check if same category
+        const cat1 = f1.metadata?.category || '';
+        const cat2 = f2.metadata?.category || '';
+
+        // Check for keyword overlap in filename
+        const words1 = new Set((f1.label || '').toLowerCase().split(/[\s_-]/));
+        const words2 = new Set((f2.label || '').toLowerCase().split(/[\s_-]/));
+        const overlap = [...words1].filter(w => w.length > 2 && words2.has(w));
+
+        if (overlap.length >= 2) {
+          // Strong keyword relation
+          edges.push({
+            id: makeEdgeId(f1.id, f2.id, RELATIONSHIP_TYPES.RELATED_TO),
+            source: f1.id,
+            target: f2.id,
+            type: RELATIONSHIP_TYPES.RELATED_TO,
+            weight: 0.6 + (overlap.length * 0.05)
+          });
+        } else if (cat1 && cat1 === cat2) {
+          // Same category only - weaker
+          edges.push({
+            id: makeEdgeId(f1.id, f2.id, RELATIONSHIP_TYPES.RELATED_TO),
+            source: f1.id,
+            target: f2.id,
+            type: RELATIONSHIP_TYPES.RELATED_TO,
+            weight: 0.3
+          });
+        }
+      }
+    }
+  } catch (e) {
+    console.error('Related edges error:', e);
+  }
+
+  return edges;
+}
+
 // Get all edges combined
 async function getAllEdgesRaw() {
-  const [userEdges, sameCategoryEdges, commentEdges, customEdges] = await Promise.all([
+  const [userEdges, sameCategoryEdges, commentEdges, relatedEdges, customEdges] = await Promise.all([
     getUserEdges(),
     getSameCategoryEdges(),
     getCommentEdges(),
+    getRelatedToEdges(),
     getGraphRelationEdges()
   ]);
 
-  return [...userEdges, ...sameCategoryEdges, ...commentEdges, ...customEdges];
+  return [...userEdges, ...sameCategoryEdges, ...commentEdges, ...relatedEdges, ...customEdges];
 }
 
 // Add a custom graph relationship
@@ -802,6 +856,7 @@ module.exports = {
   getAIStudyNodes,
   getCommentNodes,
   getCommentEdges,
+  getRelatedToEdges,
   formatBytes,
   getGraph,
   getNodeById,

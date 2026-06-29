@@ -8,6 +8,7 @@ const {
   getNodeById,
   getNodeEdges,
   getGraphStats,
+  getAllEdgesRaw,
   makeNodeId
 } = require('../services/graphService');
 
@@ -176,6 +177,32 @@ router.post('/relate', async (req, res) => {
   } catch (err) {
     console.error('Relate error:', err);
     res.status(500).json({ error: 'Failed to create relationship' });
+  }
+});
+
+// 8. GET /api/graph/related/:nodeId - Get AI-detected related nodes
+router.get('/related/:nodeId', async (req, res) => {
+  try {
+    const { nodeId } = req.params;
+    const decodedId = decodeURIComponent(nodeId);
+    const node = await getNodeById(decodedId);
+
+    if (!node) {
+      return res.status(404).json({ error: 'Node not found' });
+    }
+
+    // For files, we could run AI analysis here
+    // For now, return related edges based on existing graph structure
+    const allEdges = await getAllEdgesRaw();
+    const relatedEdges = allEdges.filter(e =>
+      (e.source === decodedId || e.target === decodedId) &&
+      (e.type === 'related_to')
+    );
+
+    res.json({ relatedEdges });
+  } catch (err) {
+    console.error('Related error:', err);
+    res.status(500).json({ error: 'Failed to get related nodes' });
   }
 });
 
