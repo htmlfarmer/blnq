@@ -353,9 +353,23 @@ const SpaceModule = {
     if (body) {
       const preview = content.length > 2000 ? content.substring(0, 2000) + '...' : content;
       body.innerHTML = `
-        <h3 style="color: var(--text-primary, #fff); margin-bottom: 12px;">File Content Preview</h3>
-        <div class="space-study-content">${this.escapeHtml(preview)}</div>
-        <div class="space-study-result" id="study-result-placeholder">Waiting for AI analysis...</div>
+        <div class="space-study-layout">
+          <div class="space-study-main">
+            <h3 style="color: var(--text-primary, #fff); margin-bottom: 12px;">File Content Preview</h3>
+            <div class="space-study-content">${this.escapeHtml(preview)}</div>
+            <div class="space-study-result" id="study-result-placeholder">Waiting for AI analysis...</div>
+          </div>
+          <div class="space-study-graph-panel hidden" id="studyGraphPanel">
+            <div class="study-graph-header">
+              <span>Knowledge Graph</span>
+              <button class="study-graph-toggle" id="studyGraphToggle">−</button>
+            </div>
+            <div class="study-graph-canvas" id="studyGraphCanvas"></div>
+            <div class="study-graph-actions">
+              <button class="space-btn" id="viewOnGraphBtn">View on Main Map</button>
+            </div>
+          </div>
+        </div>
       `;
     }
   },
@@ -368,6 +382,41 @@ const SpaceModule = {
       placeholder.style.display = 'block';
     }
     this.showToast('Study complete', 'success');
+
+    // Show knowledge graph overlay if entities were extracted
+    if (this.lastStudyEntities && this.lastStudyEntities.length > 0) {
+      const panel = document.getElementById('studyGraphPanel');
+      const canvas = document.getElementById('studyGraphCanvas');
+      if (panel && canvas && !window.GraphIntegration) {
+        // Load the integration script if not already loaded
+        const script = document.createElement('script');
+        script.src = '/js/graph-integration.js';
+        script.onload = () => this._renderStudyOverlay();
+        document.head.appendChild(script);
+      } else if (panel && canvas) {
+        this._renderStudyOverlay();
+      }
+
+      // Wire up collapse toggle
+      const toggleBtn = document.getElementById('studyGraphToggle');
+      if (toggleBtn) {
+        toggleBtn.addEventListener('click', () => {
+          const panel = document.getElementById('studyGraphPanel');
+          const canvas = document.getElementById('studyGraphCanvas');
+          const isCollapsed = panel.classList.contains('collapsed');
+          if (isCollapsed) {
+            panel.classList.remove('collapsed');
+            canvas.style.display = 'block';
+            toggleBtn.textContent = '−';
+          } else {
+            panel.classList.add('collapsed');
+            canvas.style.display = 'none';
+            toggleBtn.textContent = '+';
+          }
+        });
+      }
+    }
+
     if (this.lastStudyEntities && this.lastStudyEntities.length > 0) {
       window.postMessage({
         type: 'STUDY_COMPLETE',
@@ -381,6 +430,33 @@ const SpaceModule = {
   retryStudy() {
     if (this.lastStudyUsername && this.lastStudyFilename) {
       this.studyFile(this.lastStudyUsername, this.lastStudyFilename);
+    }
+  },
+
+  _renderStudyOverlay() {
+    const panel = document.getElementById('studyGraphPanel');
+    const canvas = document.getElementById('studyGraphCanvas');
+    if (!panel || !canvas || !this.lastStudyEntities) return;
+
+    panel.classList.remove('hidden');
+    const formatted = window.GraphIntegration.formatEntitiesForGraph(
+      this.lastStudyEntities,
+      this.lastStudyFileId || 'unknown',
+      this.lastStudyFilename || 'Document'
+    );
+    window._studyOverlayCy = window.GraphIntegration.createOverlayCytoscape(canvas, formatted.nodes, formatted.edges);
+
+    const viewBtn = document.getElementById('viewOnGraphBtn');
+    if (viewBtn) {
+      viewBtn.addEventListener('click', () => {
+        window.postMessage({
+          type: 'STUDY_COMPLETE',
+          entities: this.lastStudyEntities,
+          fileId: this.lastStudyFileId,
+          fileName: this.lastStudyFilename
+        }, '*');
+        this.showToast('Opening in graph...', 'success');
+      });
     }
   },
 
