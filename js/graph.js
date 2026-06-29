@@ -555,6 +555,15 @@ const GraphModule = {
       this.deselectNode();
     });
 
+    // Mobile sidebar toggle
+    const sidebarToggle = document.getElementById('sidebarToggle');
+    const graphSidebar = document.getElementById('graphSidebar');
+    if (sidebarToggle && graphSidebar) {
+      sidebarToggle.addEventListener('click', () => {
+        graphSidebar.classList.toggle('expanded');
+      });
+    }
+
     // Depth buttons
     document.querySelectorAll('.depth-btn').forEach(btn => {
       btn.addEventListener('click', () => {
