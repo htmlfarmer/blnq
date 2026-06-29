@@ -735,8 +735,10 @@ const GraphModule = {
     document.getElementById('nodeTypeBadge').textContent = node.data('type').replace('_', ' ');
     document.getElementById('nodeTypeBadge').style.background = node.data('color');
 
-    // Load connections
-    this.loadNodeConnections(node.id(), node.data('type'));
+    // Load connections (skip for ghost boundary nodes)
+    if (!node.data('isGhost')) {
+      this.loadNodeConnections(node.id(), node.data('type'));
+    }
 
     panel.classList.remove('hidden');
     document.getElementById('expandBtn').disabled = false;
