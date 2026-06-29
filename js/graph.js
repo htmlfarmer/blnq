@@ -1,6 +1,7 @@
 // js/graph.js
 const GraphModule = {
   cy: null,
+  worker: null,
   currentView: 'force',
   selectedNode: null,
   keyNav: {
@@ -103,6 +104,10 @@ const GraphModule = {
       maxZoom: 4,
       wheelSensitivity: 0.3
     });
+
+    // Auto-save pan/zoom on change
+    this.cy.on('pan', () => this.saveToHash());
+    this.cy.on('zoom', () => this.saveToHash());
   },
 
   async loadGraph() {
@@ -564,6 +569,27 @@ const GraphModule = {
       });
     }
 
+    // Share button
+    const shareBtn = document.getElementById('shareBtn');
+    if (shareBtn) {
+      shareBtn.addEventListener('click', () => {
+        this.saveToHash();
+        const url = window.location.href;
+        navigator.clipboard.writeText(url).then(() => {
+          this.showToast('Link copied to clipboard!', 'success');
+        }).catch(() => {
+          // Fallback
+          const input = document.createElement('input');
+          input.value = url;
+          document.body.appendChild(input);
+          input.select();
+          document.execCommand('copy');
+          input.remove();
+          this.showToast('Link copied!', 'success');
+        });
+      });
+    }
+
     // Depth buttons
     document.querySelectorAll('.depth-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -874,12 +900,16 @@ const GraphModule = {
   },
 
   saveToHash() {
+    if (!this.cy) return;
+    const pan = this.cy.pan();
     const state = {
       types: [...this.filters.types],
       depth: this.filters.depth,
       minWeight: this.filters.minWeight,
       center: this.selectedNode,
-      zoom: this.cy ? this.cy.zoom() : 1
+      zoom: this.cy.zoom(),
+      pan: { x: pan.x, y: pan.y },
+      view: this.currentView
     };
     const hash = '#' + encodeURIComponent(JSON.stringify(state));
     history.replaceState(null, '', hash);
@@ -890,18 +920,33 @@ const GraphModule = {
       const hash = window.location.hash.slice(1);
       if (!hash) return;
       const state = JSON.parse(decodeURIComponent(hash));
+
       if (state.types) {
         this.filters.types = new Set(state.types);
-        this.buildTypeFilters(); // rebuild checkboxes
+        this.buildTypeFilters();
       }
-      if (state.depth) this.filters.depth = state.depth;
+      if (state.depth) {
+        this.filters.depth = state.depth;
+        // Update depth button UI
+        document.querySelectorAll('.depth-btn').forEach(b => {
+          b.classList.toggle('active', parseInt(b.dataset.depth) === state.depth);
+        });
+      }
       if (state.minWeight !== undefined) {
         this.filters.minWeight = state.minWeight;
         document.getElementById('weightSlider').value = state.minWeight;
         document.getElementById('weightValue').textContent = state.minWeight;
       }
       if (state.center) this.selectedNode = state.center;
+      if (state.view) {
+        this.currentView = state.view;
+        // Update view toggle buttons
+        document.querySelectorAll('.view-btn').forEach(b => {
+          b.classList.toggle('active', b.dataset.view === state.view);
+        });
+      }
       if (state.zoom && this.cy) this.cy.zoom(state.zoom);
+      if (state.pan && this.cy) this.cy.pan(state.pan);
     } catch (e) {
       // Invalid hash, ignore
     }
