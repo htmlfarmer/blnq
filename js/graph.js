@@ -44,6 +44,14 @@ const GraphModule = {
         }
       }
     });
+
+    // Process queued STUDY_COMPLETE messages from sessionStorage (cross-tab)
+    this._processStudyQueue();
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'study_complete_queue' && e.newValue) {
+        this._processStudyQueue();
+      }
+    });
   },
 
   setupCytoscape() {
@@ -174,6 +182,22 @@ const GraphModule = {
     }, 900);
 
     this.showToast(`+${newNodes.length} entity nodes injected`, 'success');
+  },
+
+  _processStudyQueue() {
+    try {
+      const queue = JSON.parse(sessionStorage.getItem('study_complete_queue') || '[]');
+      if (!queue.length) return;
+      sessionStorage.removeItem('study_complete_queue');
+      if (!window.GraphIntegration) return;
+      for (const msg of queue) {
+        if (msg.type === 'STUDY_COMPLETE') {
+          this.injectStudyNodes(msg.entities, msg.fileId, msg.fileName);
+        }
+      }
+    } catch (e) {
+      // ignore queue errors
+    }
   },
 
   renderGraph(data) {

@@ -430,12 +430,18 @@ const SpaceModule = {
     }
 
     if (this.lastStudyEntities && this.lastStudyEntities.length > 0) {
-      window.postMessage({
+      const msg = {
         type: 'STUDY_COMPLETE',
         entities: this.lastStudyEntities,
         fileId: this.lastStudyFileId || null,
         fileName: this.lastStudyFilename || ''
-      }, '*');
+      };
+      // Queue for cross-tab delivery
+      const queue = JSON.parse(sessionStorage.getItem('study_complete_queue') || '[]');
+      queue.push(msg);
+      sessionStorage.setItem('study_complete_queue', JSON.stringify(queue));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'study_complete_queue', newValue: JSON.stringify(queue) }));
+      window.postMessage(msg, '*');
     }
   },
 
@@ -458,15 +464,38 @@ const SpaceModule = {
     );
     window._studyOverlayCy = window.GraphIntegration.createOverlayCytoscape(canvas, formatted.nodes, formatted.edges);
 
+    // Persist entities to graph_relations
+    if (this.lastStudyFileId) {
+      fetch('/api/graph/study-entities', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fileId: this.lastStudyFileId,
+          fileName: this.lastStudyFilename,
+          username: this.lastStudyUsername,
+          entities: this.lastStudyEntities
+        })
+      }).catch(err => console.warn('Failed to persist study entities:', err));
+    }
+
     const viewBtn = document.getElementById('viewOnGraphBtn');
     if (viewBtn) {
       viewBtn.addEventListener('click', () => {
-        window.postMessage({
+        const msg = {
           type: 'STUDY_COMPLETE',
           entities: this.lastStudyEntities,
           fileId: this.lastStudyFileId,
           fileName: this.lastStudyFilename
-        }, '*');
+        };
+        // Queue in sessionStorage for cross-tab delivery
+        const queue = JSON.parse(sessionStorage.getItem('study_complete_queue') || '[]');
+        queue.push(msg);
+        sessionStorage.setItem('study_complete_queue', JSON.stringify(queue));
+        window.dispatchEvent(new StorageEvent('storage', {
+          key: 'study_complete_queue',
+          newValue: JSON.stringify(queue)
+        }));
+        window.postMessage(msg, '*');
         this.showToast('Opening in graph...', 'success');
       });
     }
