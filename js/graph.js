@@ -1,0 +1,458 @@
+// js/graph.js
+const GraphModule = {
+  cy: null,
+  currentView: 'force',
+  selectedNode: null,
+  filters: {
+    types: new Set(['user', 'submission', 'file', 'ai_study', 'comment', 'category']),
+    minWeight: 0,
+    depth: 2
+  },
+  NODE_COLORS: {
+    user: '#00ff88',
+    submission: '#a855f7',
+    file: '#00e5ff',
+    ai_study: '#00b4d8',
+    question: '#fbbf24',
+    answer: '#f97316',
+    edit: '#f43f5e',
+    vote: '#ec4899',
+    comment: '#8b5cf6',
+    category: '#64748b',
+    tag: '#475569'
+  },
+
+  async init() {
+    this.setupCytoscape();
+    this.bindEvents();
+    this.buildLegend();
+    this.buildTypeFilters();
+    await this.loadGraph();
+  },
+
+  setupCytoscape() {
+    this.cy = cytoscape({
+      container: document.getElementById('graphCanvas'),
+      style: [
+        {
+          selector: 'node',
+          style: {
+            'background-color': 'data(color)',
+            'label': 'data(label)',
+            'color': '#ffffff',
+            'font-size': '11px',
+            'font-family': 'Inter, sans-serif',
+            'text-valign': 'bottom',
+            'text-margin-y': 6,
+            'width': 'mapData(connections, 0, 20, 20, 60)',
+            'height': 'mapData(connections, 0, 20, 20, 60)',
+            'border-width': 2,
+            'border-color': 'data(color)',
+            'opacity': 0.9,
+            'text-outline-color': '#0a0a0f',
+            'text-outline-width': 2
+          }
+        },
+        {
+          selector: 'node:selected',
+          style: {
+            'border-width': 4,
+            'border-color': '#ffffff',
+            'opacity': 1
+          }
+        },
+        {
+          selector: 'edge',
+          style: {
+            'width': 'data(weight)',
+            'line-color': '#2a2a3a',
+            'opacity': 0.4,
+            'curve-style': 'bezier'
+          }
+        },
+        {
+          selector: 'edge[type = "same_category"]',
+          style: { 'line-style': 'dashed', 'opacity': 0.2 }
+        },
+        {
+          selector: 'edge:selected',
+          style: { 'line-color': '#00ff88', 'opacity': 1, 'width': 2 }
+        }
+      ],
+      layout: { name: 'preset' },
+      minZoom: 0.2,
+      maxZoom: 4,
+      wheelSensitivity: 0.3
+    });
+  },
+
+  async loadGraph() {
+    const loading = document.getElementById('graphLoading');
+    loading.style.display = 'flex';
+    try {
+      const params = new URLSearchParams();
+      params.set('types', [...this.filters.types].join(','));
+      params.set('depth', this.filters.depth);
+      params.set('limit', '500');
+      if (this.selectedNode) {
+        params.set('center', this.selectedNode);
+      }
+
+      const res = await fetch(`/api/graph?${params}`);
+      const data = await res.json();
+      this.renderGraph(data);
+    } catch (err) {
+      this.showToast('Failed to load graph', 'error');
+    } finally {
+      loading.style.display = 'none';
+    }
+  },
+
+  renderGraph(data) {
+    if (!this.cy) return;
+
+    this.cy.elements().remove();
+
+    const nodes = data.nodes.map(n => ({
+      data: {
+        id: n.id,
+        label: n.label.length > 20 ? n.label.substring(0, 18) + '…' : n.label,
+        fullLabel: n.label,
+        color: this.NODE_COLORS[n.type] || '#64748b',
+        type: n.type,
+        subtitle: n.subtitle || '',
+        metadata: n.metadata || {},
+        connections: 0
+      }
+    }));
+
+    // Count connections per node
+    const connCount = {};
+    for (const edge of data.edges) {
+      connCount[edge.source] = (connCount[edge.source] || 0) + 1;
+      connCount[edge.target] = (connCount[edge.target] || 0) + 1;
+    }
+    nodes.forEach(n => {
+      n.data.connections = connCount[n.data.id] || 0;
+    });
+
+    const edges = data.edges.map(e => ({
+      data: {
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        type: e.type,
+        weight: Math.max(0.5, e.weight * 3)
+      }
+    }));
+
+    this.cy.add([...nodes, ...edges]);
+
+    // Run force-directed layout
+    if (this.currentView === 'force') {
+      this.cy.layout({
+        name: 'cose',
+        animate: true,
+        animationDuration: 1000,
+        nodeRepulsion: 8000,
+        idealEdgeLength: 100,
+        edgeElasticity: 100
+      }).run();
+    } else if (this.currentView === 'tree') {
+      this.applyTreeLayout();
+    } else if (this.currentView === 'timeline') {
+      this.applyTimelineLayout(data.nodes);
+    }
+
+    this.cy.fit();
+  },
+
+  applyTreeLayout() {
+    const nodes = this.cy.nodes();
+    if (nodes.length === 0) return;
+
+    // Simple concentric layout as tree proxy
+    this.cy.layout({
+      name: 'concentric',
+      concentric: n => n.degree(),
+      levelWidth: 2,
+      minNodeSpacing: 50,
+      animate: true
+    }).run();
+  },
+
+  applyTimelineLayout(graphNodes) {
+    // Sort by createdAt and place on horizontal line
+    const sorted = [...graphNodes].sort((a, b) =>
+      new Date(a.createdAt) - new Date(b.createdAt)
+    );
+
+    const minTime = sorted.length > 0 ? new Date(sorted[0].createdAt).getTime() : 0;
+    const maxTime = sorted.length > 0 ? new Date(sorted[sorted.length - 1].createdAt).getTime() : 1;
+    const range = maxTime - minTime || 1;
+
+    const nodeSpacing = 150;
+    const centerY = 0;
+
+    sorted.forEach((n, i) => {
+      const node = this.cy.getElementById(n.id);
+      if (node.length === 0) return;
+
+      const time = new Date(n.createdAt).getTime();
+      const x = ((time - minTime) / range) * (sorted.length * nodeSpacing * 0.8);
+      const band = Math.floor(i / 30) * 120; // Stack vertically every 30 nodes
+      node.position({ x, y: centerY + band });
+    });
+
+    this.cy.fit();
+  },
+
+  bindEvents() {
+    // Node click → open detail panel
+    this.cy.on('tap', 'node', evt => {
+      const node = evt.target;
+      this.selectNode(node);
+    });
+
+    // Background tap → deselect
+    this.cy.on('tap', evt => {
+      if (evt.target === this.cy) {
+        this.deselectNode();
+      }
+    });
+
+    // Double-click node → expand
+    this.cy.on('dbltap', 'node', evt => {
+      this.expandNode(evt.target);
+    });
+
+    // Search
+    const searchInput = document.getElementById('graphSearch');
+    const dropdown = document.getElementById('searchDropdown');
+    let searchTimeout;
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchTimeout);
+      const q = searchInput.value.trim();
+      if (q.length < 2) {
+        dropdown.innerHTML = '';
+        dropdown.style.display = 'none';
+        return;
+      }
+      searchTimeout = setTimeout(async () => {
+        const res = await fetch(`/api/graph/search?q=${encodeURIComponent(q)}&limit=10`);
+        const data = await res.json();
+        this.renderSearchDropdown(data.results);
+      }, 200);
+    });
+
+    searchInput.addEventListener('focus', () => {
+      if (dropdown.children.length > 0) dropdown.style.display = 'block';
+    });
+
+    document.addEventListener('click', e => {
+      if (!e.target.closest('.graph-search-container')) {
+        dropdown.style.display = 'none';
+      }
+    });
+
+    // View toggle
+    document.querySelectorAll('.view-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        this.currentView = btn.dataset.view;
+        if (this.currentView === 'tree') this.applyTreeLayout();
+        else if (this.currentView === 'timeline') this.loadGraph(); // reload with timeline
+        else this.applyForceLayout();
+      });
+    });
+
+    // Reset button
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      this.selectedNode = null;
+      this.loadGraph();
+    });
+
+    // Expand button
+    document.getElementById('expandBtn').addEventListener('click', () => {
+      if (this.selectedNode) this.expandNode(this.cy.getElementById(this.selectedNode));
+    });
+
+    // Node panel close
+    document.getElementById('nodePanelClose').addEventListener('click', () => {
+      this.deselectNode();
+    });
+
+    // Depth buttons
+    document.querySelectorAll('.depth-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.depth-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        this.filters.depth = parseInt(btn.dataset.depth);
+        this.loadGraph();
+      });
+    });
+
+    // Weight slider
+    const weightSlider = document.getElementById('weightSlider');
+    weightSlider.addEventListener('input', () => {
+      this.filters.minWeight = parseFloat(weightSlider.value);
+      document.getElementById('weightValue').textContent = weightSlider.value;
+    });
+    weightSlider.addEventListener('change', () => this.loadGraph());
+  },
+
+  selectNode(node) {
+    this.selectedNode = node.id();
+    node.select();
+
+    // Highlight connected edges
+    node.connectedEdges().addClass('highlighted');
+
+    // Populate panel
+    const panel = document.getElementById('nodePanel');
+    document.getElementById('nodeTitle').textContent = node.data('fullLabel');
+    document.getElementById('nodeSubtitle').textContent = node.data('subtitle');
+    document.getElementById('nodeTypeBadge').textContent = node.data('type').replace('_', ' ');
+    document.getElementById('nodeTypeBadge').style.background = node.data('color');
+
+    // Load connections
+    this.loadNodeConnections(node.id());
+
+    panel.classList.remove('hidden');
+    document.getElementById('expandBtn').disabled = false;
+  },
+
+  deselectNode() {
+    if (this.selectedNode) {
+      this.cy.getElementById(this.selectedNode).unselect();
+    }
+    this.selectedNode = null;
+    document.getElementById('nodePanel').classList.add('hidden');
+    document.getElementById('expandBtn').disabled = true;
+  },
+
+  async expandNode(node) {
+    const nodeId = node.id();
+    try {
+      const res = await fetch(`/api/graph?center=${encodeURIComponent(nodeId)}&depth=2&limit=500`);
+      const data = await res.json();
+      this.renderGraph(data);
+    } catch (err) {
+      this.showToast('Failed to expand', 'error');
+    }
+  },
+
+  async loadNodeConnections(nodeId) {
+    try {
+      const res = await fetch(`/api/graph/node/${encodeURIComponent(nodeId)}`);
+      const data = await res.json();
+      const list = document.getElementById('connectionsList');
+      const typeNames = {
+        user: 'Users', submission: 'Tools', file: 'Files',
+        ai_study: 'AI Studies', comment: 'Comments', category: 'Categories'
+      };
+      let html = '';
+      for (const [type, count] of Object.entries(data.neighborCounts || {})) {
+        html += `<div class="connection-item">
+          <span class="connection-dot" style="background:${this.NODE_COLORS[type] || '#64748b'}"></span>
+          <span class="connection-type">${typeNames[type] || type}</span>
+          <span class="connection-count">${count}</span>
+        </div>`;
+      }
+      list.innerHTML = html || '<p style="color:#8b8b9a;font-size:13px">No connections yet</p>';
+    } catch (err) {
+      document.getElementById('connectionsList').innerHTML = '<p style="color:#ff6b35">Failed to load</p>';
+    }
+  },
+
+  renderSearchDropdown(results) {
+    const dropdown = document.getElementById('searchDropdown');
+    if (results.length === 0) {
+      dropdown.innerHTML = '<div class="search-no-results">No results</div>';
+      dropdown.style.display = 'block';
+      return;
+    }
+    dropdown.innerHTML = results.map(r => `
+      <div class="search-result" data-id="${r.id}" data-type="${r.type}">
+        <span class="result-dot" style="background:${this.NODE_COLORS[r.type] || '#64748b'}"></span>
+        <span class="result-label">${r.label}</span>
+        <span class="result-type">${r.type}</span>
+      </div>
+    `).join('');
+    dropdown.style.display = 'block';
+
+    dropdown.querySelectorAll('.search-result').forEach(el => {
+      el.addEventListener('click', () => {
+        const id = el.dataset.id;
+        const node = this.cy.getElementById(id);
+        if (node.length > 0) {
+          this.cy.center(node);
+          this.cy.nodes().unselect();
+          this.selectNode(node);
+        }
+        dropdown.style.display = 'none';
+      });
+    });
+  },
+
+  buildLegend() {
+    const legend = document.getElementById('graphLegend');
+    const types = ['user', 'submission', 'file', 'ai_study', 'comment', 'category'];
+    const labels = ['User', 'Tool/Submission', 'File', 'AI Study', 'Comment', 'Category'];
+    legend.innerHTML = types.map((t, i) => `
+      <div class="legend-item">
+        <span class="legend-dot" style="background:${this.NODE_COLORS[t]}"></span>
+        <span class="legend-label">${labels[i]}</span>
+      </div>
+    `).join('');
+  },
+
+  buildTypeFilters() {
+    const container = document.getElementById('typeFilters');
+    const types = ['user', 'submission', 'file', 'ai_study', 'comment', 'category'];
+    const labels = ['Users', 'Tools', 'Files', 'AI Studies', 'Comments', 'Categories'];
+    container.innerHTML = types.map((t, i) => `
+      <label class="filter-checkbox">
+        <input type="checkbox" data-type="${t}" ${this.filters.types.has(t) ? 'checked' : ''}>
+        <span class="legend-dot small" style="background:${this.NODE_COLORS[t]}"></span>
+        <span>${labels[i]}</span>
+      </label>
+    `).join('');
+
+    container.querySelectorAll('input').forEach(cb => {
+      cb.addEventListener('change', () => {
+        if (cb.checked) this.filters.types.add(cb.dataset.type);
+        else this.filters.types.delete(cb.dataset.type);
+        this.loadGraph();
+      });
+    });
+  },
+
+  applyForceLayout() {
+    this.cy.layout({
+      name: 'cose',
+      animate: true,
+      animationDuration: 800,
+      nodeRepulsion: 8000,
+      idealEdgeLength: 100,
+      edgeElasticity: 100
+    }).run();
+  },
+
+  showToast(message, type = 'info') {
+    const container = document.getElementById('toastContainer');
+    const toast = document.createElement('div');
+    toast.className = `toast toast-${type}`;
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(() => {
+      toast.style.animation = 'toast-in 0.3s ease reverse forwards';
+      setTimeout(() => toast.remove(), 300);
+    }, 3000);
+  }
+};
+
+document.addEventListener('DOMContentLoaded', () => {
+  GraphModule.init();
+});
