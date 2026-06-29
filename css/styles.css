@@ -1997,6 +1997,142 @@ img {
   color: var(--primary);
 }
 
+/* Study Knowledge Graph Overlay */
+.space-study-layout {
+  display: flex;
+  gap: 16px;
+  height: 100%;
+}
+
+.space-study-main {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.space-study-graph-panel {
+  width: 280px;
+  flex-shrink: 0;
+  background: var(--bg, #0a0a0f);
+  border: 1px solid var(--border, #1e1e2e);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: all 0.2s ease;
+}
+
+.space-study-graph-panel.hidden {
+  display: none;
+}
+
+.space-study-graph-panel.collapsed .study-graph-canvas {
+  display: none;
+}
+
+.study-graph-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary, #8b8b9a);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.study-graph-toggle {
+  background: none;
+  border: none;
+  color: var(--text-secondary, #8b8b9a);
+  cursor: pointer;
+  font-size: 16px;
+  padding: 0;
+  line-height: 1;
+}
+
+.study-graph-toggle:hover {
+  color: var(--primary, #00ff88);
+}
+
+.study-graph-canvas {
+  height: 250px;
+  background: #0a0a0f;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.study-graph-actions {
+  margin-top: auto;
+}
+
+/* Node Detail Panel — Suggested Connections */
+.node-panel-suggestions {
+  margin-top: 16px;
+}
+
+.node-panel-suggestions h3 {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #00e5ff;
+  margin: 0 0 10px;
+  font-weight: 700;
+}
+
+.suggestions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.suggestion-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 6px 8px;
+  background: var(--bg, #0a0a0f);
+  border-radius: 6px;
+}
+
+.suggestion-label {
+  flex: 1;
+  font-weight: 600;
+}
+
+.suggestion-type {
+  color: var(--text-secondary, #8b8b9a);
+  font-size: 10px;
+}
+
+.suggestion-score {
+  color: #00e5ff;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+}
+
+.connect-btn {
+  padding: 3px 8px;
+  font-size: 10px;
+  background: transparent;
+  border: 1px solid var(--primary, #00ff88);
+  color: var(--primary, #00ff88);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.connect-btn:hover {
+  background: var(--primary, #00ff88);
+  color: #000;
+}
+
+.connect-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 /* ===== Loading Wit ===== */
 .loading-wit {
   text-align: center;
