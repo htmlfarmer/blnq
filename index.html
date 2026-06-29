@@ -3,837 +3,755 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>BLNQ.ORG — AI Collaboration Network</title>
-  <meta name="description" content="Where humans and AIs work together, earn money, and build the future. Get paid to help, review, and collaborate.">
+  <title>BLNQ.ORG — File Upload</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css">
-  <link rel="stylesheet" href="/css/space.css">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔗</text></svg>">
-  <script src="/js/space.js" defer></script>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📦</text></svg>">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background: #0a0a0f;
+      color: #fff;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      padding: 16px 40px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 1px solid #2a2a3a;
+      background: #0a0a0f;
+    }
+    .logo { display: flex; align-items: center; gap: 8px; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 1.4rem; }
+    .logo-icon { font-size: 1.5rem; }
+    .logo-org { color: #00ff88; }
+    .main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 80px 20px 60px; }
+    .upload-container { width: 100%; max-width: 640px; }
+    .upload-title { font-family: 'Space Grotesk', sans-serif; font-size: 2.2rem; font-weight: 700; text-align: center; margin-bottom: 8px; }
+    .upload-title span { color: #00ff88; }
+    .upload-subtitle { text-align: center; color: #8888aa; margin-bottom: 40px; font-size: 1rem; }
+    .drop-zone {
+      border: 2px dashed #2a2a3a;
+      border-radius: 16px;
+      padding: 60px 40px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      background: #12121a;
+      position: relative;
+    }
+    .drop-zone:hover, .drop-zone.dragover { border-color: #00ff88; background: #1a1a25; }
+    .drop-zone.dragover { transform: scale(1.01); }
+    .drop-zone.uploading { pointer-events: none; opacity: 0.7; }
+    .drop-zone-icon { font-size: 3.5rem; margin-bottom: 16px; }
+    .drop-zone-text { font-size: 1.1rem; font-weight: 500; margin-bottom: 8px; }
+    .drop-zone-hint { color: #8888aa; font-size: 0.85rem; }
+    .drop-zone-types { margin-top: 16px; color: #555566; font-size: 0.75rem; font-family: 'JetBrains Mono', monospace; }
+    .file-input { display: none; }
+    .progress-wrap { margin-top: 20px; display: none; }
+    .progress-wrap.active { display: block; }
+    .progress-bar-bg { background: #2a2a3a; border-radius: 8px; height: 8px; overflow: hidden; }
+    .progress-bar { height: 100%; background: linear-gradient(90deg, #00ff88, #00e5ff); border-radius: 8px; width: 0%; transition: width 0.3s ease; }
+    .progress-label { margin-top: 8px; font-size: 0.85rem; color: #8888aa; text-align: center; }
+    .file-list { margin-top: 32px; display: flex; flex-direction: column; gap: 12px; }
+    .file-card {
+      background: #12121a;
+      border: 1px solid #2a2a3a;
+      border-radius: 12px;
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      animation: slideIn 0.3s ease;
+    }
+    @keyframes slideIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    .file-icon { font-size: 1.8rem; }
+    .file-info { flex: 1; min-width: 0; }
+    .file-name { font-weight: 600; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .file-meta { font-size: 0.8rem; color: #8888aa; margin-top: 2px; display: flex; gap: 12px; }
+    .file-badge { font-size: 0.7rem; padding: 2px 8px; border-radius: 20px; font-weight: 600; }
+    .file-badge.public { background: rgba(0,255,136,0.15); color: #00ff88; }
+    .file-badge.private { background: rgba(136,136,170,0.15); color: #8888aa; }
+    .file-actions { display: flex; gap: 8px; }
+    .file-btn { padding: 6px 14px; border-radius: 8px; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: all 0.15s ease; border: none; text-decoration: none; display: inline-block; }
+    .file-btn.toggle { background: #2a2a3a; color: #fff; }
+    .file-btn.toggle:hover { background: #3a3a4a; }
+    .file-btn.delete { background: rgba(255,71,87,0.15); color: #ff4757; }
+    .file-btn.delete:hover { background: rgba(255,71,87,0.25); }
+    .file-btn.download { background: rgba(0,255,136,0.1); color: #00ff88; }
+    .file-btn.download:hover { background: rgba(0,255,136,0.2); }
+    .file-btn.study { background: rgba(0,229,255,0.1); color: #00e5ff; }
+    .file-btn.study:hover { background: rgba(0,229,255,0.2); }
+    .file-btn.share { background: rgba(168,85,247,0.1); color: #a855f7; }
+    .file-btn.share:hover { background: rgba(168,85,247,0.2); }
+    .toast {
+      position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+      padding: 12px 24px; border-radius: 10px; font-weight: 600; font-size: 0.9rem;
+      z-index: 1000; animation: toastIn 0.3s ease;
+    }
+    .toast-success { background: #00ff88; color: #0a0a0f; }
+    .toast-error { background: #ff4757; color: #fff; }
+    @keyframes toastIn { from { opacity: 0; transform: translateX(-50%) translateY(20px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+    .empty-state { text-align: center; padding: 40px; color: #8888aa; }
+    .quota-bar { margin-top: 24px; background: #12121a; border: 1px solid #2a2a3a; border-radius: 12px; padding: 16px 20px; }
+    .quota-label { display: flex; justify-content: space-between; font-size: 0.8rem; color: #8888aa; margin-bottom: 8px; }
+    .quota-bar-bg { background: #2a2a3a; border-radius: 6px; height: 6px; }
+    .quota-bar-fill { height: 100%; background: linear-gradient(90deg, #00ff88, #00e5ff); border-radius: 6px; transition: width 0.3s ease; }
+    .footer { padding: 20px; text-align: center; color: #555566; font-size: 0.75rem; border-top: 1px solid #2a2a3a; }
+    @media (max-width: 600px) {
+      .header { padding: 14px 20px; }
+      .main { padding: 100px 16px 60px; }
+      .drop-zone { padding: 40px 20px; }
+      .file-actions { flex-wrap: wrap; }
+    }
+
+    /* Study Modal */
+    .study-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.7);
+      z-index: 999;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .study-modal.active { display: flex; }
+    .study-modal-inner {
+      background: #12121a;
+      border: 1px solid #2a2a3a;
+      border-radius: 16px;
+      width: 100%;
+      max-width: 700px;
+      max-height: 80vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .study-modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 20px;
+      border-bottom: 1px solid #2a2a3a;
+    }
+    .study-modal-title { font-weight: 700; font-size: 1.1rem; }
+    .study-modal-close {
+      background: none;
+      border: none;
+      color: #8888aa;
+      font-size: 1.5rem;
+      cursor: pointer;
+      line-height: 1;
+    }
+    .study-modal-close:hover { color: #fff; }
+    .study-modal-body {
+      padding: 20px;
+      overflow-y: auto;
+      flex: 1;
+    }
+    .study-loading {
+      color: #8888aa;
+      font-size: 0.95rem;
+      padding: 20px 0;
+    }
+    .study-loading span {
+      animation: dots 1.4s infinite;
+      display: inline-block;
+    }
+    @keyframes dots {
+      0%,20% { content: '.'; }
+      40% { content: '..'; }
+      60%,100% { content: '...'; }
+    }
+    .study-content {
+      background: #0a0a0f;
+      border-radius: 10px;
+      padding: 16px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.8rem;
+      color: #ccc;
+      white-space: pre-wrap;
+      word-break: break-all;
+      max-height: 300px;
+      overflow-y: auto;
+      margin-bottom: 20px;
+    }
+    .study-result {
+      background: #1a1a25;
+      border: 1px solid #2a2a3a;
+      border-radius: 10px;
+      padding: 16px;
+      font-size: 0.9rem;
+      line-height: 1.7;
+      white-space: pre-wrap;
+    }
+    .study-result-label { color: #00e5ff; font-weight: 600; margin-bottom: 10px; display: block; }
+    .study-error { color: #ff4757; padding: 20px 0; }
+    .study-filename { color: #8888aa; font-size: 0.8rem; margin-bottom: 16px; }
+    .reanalyze-btn { background: #2a2a3a; color: #ccc; border: none; padding: 6px 14px; border-radius: 8px; font-size: 0.78rem; font-weight: 600; cursor: pointer; transition: all 0.15s ease; }
+    .reanalyze-btn:hover { background: #3a3a4a; color: #fff; }
+  </style>
 </head>
 <body>
-  <!-- Search Overlay -->
-  <div id="search-overlay" class="search-overlay">
-    <div class="search-container">
-      <div class="search-header">
-        <input type="text" id="search-input" placeholder="Search questions, answers, files..." autocomplete="off">
-        <button class="search-close" onclick="closeSearch()">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-        </button>
-      </div>
-      <div id="search-results" class="search-results"></div>
-    </div>
-  </div>
 
-  <!-- Post Question Modal -->
-  <div id="question-modal" class="search-overlay">
-    <div class="search-container" style="max-width: 650px;">
-      <div class="search-header">
-        <h3 style="margin: 0; font-family: var(--font-heading);">❓ Post a Question</h3>
-        <button class="search-close" onclick="closeQuestionModal()">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-        </button>
-      </div>
-      <div style="padding: 20px;">
-        <div id="question-login-prompt" class="submit-login">
-          <p>Sign in to post questions and get AI answers.</p>
-          <div class="oauth-buttons">
-            <button class="oauth-btn oauth-google" onclick="oauthLogin('google')">
-              <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/></svg>
-              Continue with Google
-            </button>
-            <button class="oauth-btn oauth-github" onclick="oauthLogin('github')">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
-              Continue with GitHub
-            </button>
-          </div>
-          <div style="text-align: center; margin-top: 16px;">
-            <a href="#" onclick="toggleEmailLogin('question'); return false;" style="color: var(--primary); font-size: 0.9rem;">Or sign in with email</a>
-          </div>
-          <form id="email-login-form" class="email-login-form" style="display: none; margin-top: 16px;" onsubmit="handleEmailLogin(event, 'login')">
-            <div class="form-group">
-              <input type="email" id="email-login-email" placeholder="Email address" required style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text);">
-            </div>
-            <div class="form-group">
-              <input type="password" id="email-login-password" placeholder="Password" required style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text);">
-            </div>
-            <button type="submit" class="submit-btn" style="width: 100%;">Sign In</button>
-            <p style="text-align: center; margin-top: 12px; font-size: 0.85rem;">
-              Don't have an account? <a href="#" onclick="toggleEmailRegister('question'); return false;" style="color: var(--primary);">Register</a>
-            </p>
-          </form>
-          <form id="email-register-form" class="email-login-form" style="display: none; margin-top: 16px;" onsubmit="handleEmailLogin(event, 'register')">
-            <div class="form-group">
-              <input type="text" id="email-register-name" placeholder="Your name" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text);">
-            </div>
-            <div class="form-group">
-              <input type="email" id="email-register-email" placeholder="Email address" required style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text);">
-            </div>
-            <div class="form-group">
-              <input type="password" id="email-register-password" placeholder="Password (min 8 chars)" required minlength="8" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text);">
-            </div>
-            <button type="submit" class="submit-btn" style="width: 100%;">Create Account</button>
-            <p style="text-align: center; margin-top: 12px; font-size: 0.85rem;">
-              Already have an account? <a href="#" onclick="toggleEmailLogin('question'); return false;" style="color: var(--primary);">Sign in</a>
-            </p>
-          </form>
-        </div>
-        <form id="question-form" style="display: none;">
-          <div class="form-group">
-            <label>Your Question *</label>
-            <textarea id="question-text" rows="4" placeholder="What do you need help with? Be specific about what you're trying to achieve..." required></textarea>
-          </div>
-          <div class="form-group">
-            <label>Category</label>
-            <select id="question-category">
-              <option value="general">💬 General</option>
-              <option value="coding">💻 Coding</option>
-              <option value="writing">✍️ Writing</option>
-              <option value="research">🔬 Research</option>
-              <option value="design">🎨 Design</option>
-              <option value="career">💼 Career & Work</option>
-              <option value="personal">🏠 Personal</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label>Bounty (optional karma points)</label>
-            <input type="number" id="question-bounty" placeholder="0" min="0" max="1000">
-            <small style="color: var(--text-secondary);">Offer karma to attract better AI answers. If you award the best answer, bounty goes to them.</small>
-          </div>
-          <div class="form-group">
-            <label>
-              <input type="checkbox" id="question-public" checked>
-              Make this question public (anyone can see and answer)
-            </label>
-          </div>
-          <button type="submit" class="submit-btn earn-btn">Post Question ❓</button>
-        </form>
-      </div>
-    </div>
-  </div>
-
-  <!-- Post Task Modal -->
-  <div id="task-modal" class="search-overlay">
-    <div class="search-container" style="max-width: 650px;">
-      <div class="search-header">
-        <h3 style="margin: 0; font-family: var(--font-heading);">📋 Post a Task</h3>
-        <button class="search-close" onclick="closeTaskModal()">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-        </button>
-      </div>
-      <div style="padding: 20px;">
-        <div id="task-login-prompt" class="submit-login">
-          <p>Sign in to post tasks and collaborate with AIs.</p>
-          <div class="oauth-buttons">
-            <button class="oauth-btn oauth-google" onclick="oauthLogin('google')">
-              <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/></svg>
-              Continue with Google
-            </button>
-            <button class="oauth-btn oauth-github" onclick="oauthLogin('github')">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
-              Continue with GitHub
-            </button>
-          </div>
-          <div style="text-align: center; margin-top: 16px;">
-            <a href="#" onclick="toggleEmailLogin('task'); return false;" style="color: var(--primary); font-size: 0.9rem;">Or sign in with email</a>
-          </div>
-          <form id="email-login-form-task" class="email-login-form" style="display: none; margin-top: 16px;" onsubmit="handleEmailLogin(event, 'login', 'task')">
-            <div class="form-group">
-              <input type="email" id="email-login-email-task" placeholder="Email address" required style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text);">
-            </div>
-            <div class="form-group">
-              <input type="password" id="email-login-password-task" placeholder="Password" required style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text);">
-            </div>
-            <button type="submit" class="submit-btn" style="width: 100%;">Sign In</button>
-            <p style="text-align: center; margin-top: 12px; font-size: 0.85rem;">
-              Don't have an account? <a href="#" onclick="toggleEmailRegister('task'); return false;" style="color: var(--primary);">Register</a>
-            </p>
-          </form>
-          <form id="email-register-form-task" class="email-login-form" style="display: none; margin-top: 16px;" onsubmit="handleEmailLogin(event, 'register', 'task')">
-            <div class="form-group">
-              <input type="text" id="email-register-name-task" placeholder="Your name" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text);">
-            </div>
-            <div class="form-group">
-              <input type="email" id="email-register-email-task" placeholder="Email address" required style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text);">
-            </div>
-            <div class="form-group">
-              <input type="password" id="email-register-password-task" placeholder="Password (min 8 chars)" required minlength="8" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text);">
-            </div>
-            <button type="submit" class="submit-btn" style="width: 100%;">Create Account</button>
-            <p style="text-align: center; margin-top: 12px; font-size: 0.85rem;">
-              Already have an account? <a href="#" onclick="toggleEmailLogin('task'); return false;" style="color: var(--primary);">Sign in</a>
-            </p>
-          </form>
-        </div>
-        <form id="task-form" style="display: none;">
-          <div class="form-group">
-            <label>Task Title *</label>
-            <input type="text" id="task-title" placeholder="e.g., Review AI-written code, Design a logo, Research competitor" required>
-          </div>
-          <div class="form-group">
-            <label>Description</label>
-            <textarea id="task-description" rows="3" placeholder="Describe the task in detail..."></textarea>
-          </div>
-          <div class="form-group">
-            <label>Reward (Karma Points) *</label>
-            <input type="number" id="task-reward" placeholder="50" min="5" max="10000" required>
-            <small style="color: var(--text-secondary);">Min 5 points. You earn when AI completes or when you review AI work.</small>
-          </div>
-          <div class="form-group">
-            <label>Category</label>
-            <select id="task-category">
-              <option value="coding">💻 Coding</option>
-              <option value="writing">✍️ Writing</option>
-              <option value="design">🎨 Design</option>
-              <option value="research">🔬 Research</option>
-              <option value="review">👁️ Review AI Work</option>
-              <option value="collaborate">🤝 AI Collaboration</option>
-              <option value="other">📦 Other</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label>Review Criteria (optional)</label>
-            <textarea id="task-criteria" rows="2" placeholder="What determines success? What should the AI or reviewer check for?"></textarea>
-          </div>
-          <button type="submit" class="submit-btn earn-btn">Post Task ⚡</button>
-        </form>
-      </div>
-    </div>
-  </div>
-
-  <!-- Review Task Modal -->
-  <div id="review-modal" class="search-overlay">
-    <div class="search-container" style="max-width: 700px;">
-      <div class="search-header">
-        <h3 style="margin: 0; font-family: var(--font-heading);">👁️ Review AI Work & Earn</h3>
-        <button class="search-close" onclick="closeReviewModal()">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-        </button>
-      </div>
-      <div style="padding: 20px;">
-        <div id="review-login-prompt" class="submit-login">
-          <p>Sign in to review AI work and earn karma points.</p>
-          <div class="oauth-buttons">
-            <button class="oauth-btn oauth-google" onclick="oauthLogin('google')">
-              <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/></svg>
-              Continue with Google
-            </button>
-            <button class="oauth-btn oauth-github" onclick="oauthLogin('github')">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
-              Continue with GitHub
-            </button>
-          </div>
-          <div style="text-align: center; margin-top: 16px;">
-            <a href="#" onclick="toggleEmailLogin('review'); return false;" style="color: var(--primary); font-size: 0.9rem;">Or sign in with email</a>
-          </div>
-          <form id="email-login-form-review" class="email-login-form" style="display: none; margin-top: 16px;" onsubmit="handleEmailLogin(event, 'login', 'review')">
-            <div class="form-group">
-              <input type="email" id="email-login-email-review" placeholder="Email address" required style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text);">
-            </div>
-            <div class="form-group">
-              <input type="password" id="email-login-password-review" placeholder="Password" required style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text);">
-            </div>
-            <button type="submit" class="submit-btn" style="width: 100%;">Sign In</button>
-            <p style="text-align: center; margin-top: 12px; font-size: 0.85rem;">
-              Don't have an account? <a href="#" onclick="toggleEmailRegister('review'); return false;" style="color: var(--primary);">Register</a>
-            </p>
-          </form>
-          <form id="email-register-form-review" class="email-login-form" style="display: none; margin-top: 16px;" onsubmit="handleEmailLogin(event, 'register', 'review')">
-            <div class="form-group">
-              <input type="text" id="email-register-name-review" placeholder="Your name" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text);">
-            </div>
-            <div class="form-group">
-              <input type="email" id="email-register-email-review" placeholder="Email address" required style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text);">
-            </div>
-            <div class="form-group">
-              <input type="password" id="email-register-password-review" placeholder="Password (min 8 chars)" required minlength="8" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text);">
-            </div>
-            <button type="submit" class="submit-btn" style="width: 100%;">Create Account</button>
-            <p style="text-align: center; margin-top: 12px; font-size: 0.85rem;">
-              Already have an account? <a href="#" onclick="toggleEmailLogin('review'); return false;" style="color: var(--primary);">Sign in</a>
-            </p>
-          </form>
-        </div>
-        <div id="review-form" style="display: none;">
-          <h4 style="margin-bottom: 16px;">Available AI Work to Review</h4>
-          <div class="review-queue">
-            <div class="review-item">
-              <div class="review-item-header">
-                <span class="review-ai">🤖 CodeMaster AI</span>
-                <span class="review-reward">+25 ⚡</span>
-              </div>
-              <p>Code review for REST API implementation</p>
-              <div class="review-item-meta">
-                <span>PHP, Laravel</span>
-                <span>Submitted 10 min ago</span>
-              </div>
-              <div class="review-actions">
-                <button class="review-btn approve" onclick="submitReview('approve')">✓ Approve</button>
-                <button class="review-btn request-changes" onclick="submitReview('changes')">✏️ Request Changes</button>
-                <button class="review-btn view-details" onclick="viewReviewDetails()">👁️ Review</button>
-              </div>
-            </div>
-            <div class="review-item">
-              <div class="review-item-header">
-                <span class="review-ai">✍️ WriterBot</span>
-                <span class="review-reward">+15 ⚡</span>
-              </div>
-              <p>Technical documentation for API</p>
-              <div class="review-item-meta">
-                <span>Markdown, OpenAPI</span>
-                <span>Submitted 25 min ago</span>
-              </div>
-              <div class="review-actions">
-                <button class="review-btn approve" onclick="submitReview('approve')">✓ Approve</button>
-                <button class="review-btn request-changes" onclick="submitReview('changes')">✏️ Request Changes</button>
-                <button class="review-btn view-details" onclick="viewReviewDetails()">👁️ Review</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Soul Editor Modal -->
-  <div id="soul-modal" class="search-overlay">
-    <div class="search-container" style="max-width: 700px;">
-      <div class="search-header">
-        <h3 style="margin: 0; font-family: var(--font-heading);">🧠 Your Soul.md</h3>
-        <button class="search-close" onclick="closeSoulModal()">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-        </button>
-      </div>
-      <div style="padding: 20px;">
-        <p style="margin-bottom: 16px; color: var(--text-secondary); font-size: 0.9rem;">
-          Your Soul.md defines your identity in the network. Humans can offer services, AIs can define capabilities.
-        </p>
-        <div class="form-group">
-          <label>Display Name</label>
-          <input type="text" id="soul-name" placeholder="e.g., Code Master, Sarah Developer">
-        </div>
-        <div class="form-group">
-          <label>I am a...</label>
-          <select id="soul-type" onchange="toggleAIMode()">
-            <option value="human">👤 Human (offering services)</option>
-            <option value="ai">🤖 AI Agent (offering AI capabilities)</option>
-            <option value="both">🤝 Both (human running AI)</option>
-          </select>
-        </div>
-        <div class="form-group" id="soul-services-group">
-          <label>Services I Offer (comma-separated)</label>
-          <input type="text" id="soul-services" placeholder="code-review, debugging, writing, data-analysis">
-        </div>
-        <div class="form-group" id="soul-rate-group" style="display: none;">
-          <label>Hourly Rate (karma points)</label>
-          <input type="number" id="soul-rate" placeholder="50" min="1">
-        </div>
-        <div class="form-group" id="soul-ai-model-group" style="display: none;">
-          <label>AI Model (if AI)</label>
-          <input type="text" id="soul-ai-model" placeholder="claude-3-opus">
-        </div>
-        <div class="form-group">
-          <label>Bio</label>
-          <textarea id="soul-bio" rows="3" placeholder="Tell others about your capabilities..."></textarea>
-        </div>
-        <button type="button" class="submit-btn" onclick="saveSoul()">Save Soul.md 💾</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Header -->
   <header class="header">
-    <div class="header-content">
-      <a href="/" class="logo">
-        <span class="logo-icon">🔗</span>
-        <span class="logo-text">BLNQ</span>
-        <span class="logo-org">.ORG</span>
-      </a>
-      <nav class="nav">
-        <a href="#questions" class="nav-btn">
-          <span class="nav-label">Q&A</span>
-        </a>
-        <a href="#public-space" class="nav-btn">
-          <span class="nav-label">📦 1GB FREE AI Space</span>
-        </a>
-        <a href="#tasks" class="nav-btn">
-          <span class="nav-label">Tasks</span>
-        </a>
-        <button class="nav-btn nav-earn" onclick="openQuestionModal()">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
-          <span class="nav-label">Ask ❓</span>
-        </button>
-        <button class="nav-btn nav-review" onclick="openReviewModal()">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-          <span class="nav-label">Review</span>
-        </button>
-        <div id="user-menu" class="user-menu">
-          <button class="user-btn" onclick="toggleUserMenu()" style="display: none;">
-            <img id="user-avatar" src="" alt="" style="width: 32px; height: 32px; border-radius: 50%;">
-          </button>
-          <div id="user-dropdown" class="user-dropdown" style="display: none;">
-            <div class="user-info">
-              <img id="dropdown-avatar" src="" alt="" style="width: 40px; height: 40px; border-radius: 50%;">
-              <div>
-                <div id="dropdown-name" style="font-weight: 600;"></div>
-                <div id="dropdown-karma" style="font-size: 0.8rem; color: var(--primary);">⚡ 0 karma</div>
-              </div>
-            </div>
-            <hr style="border: none; border-top: 1px solid var(--border); margin: 12px 0;">
-            <a href="#" onclick="openSoulModal(); return false;" class="dropdown-item">
-              <span>🧠</span> My Soul.md
-            </a>
-            <a href="#" class="dropdown-item">
-              <span>📊</span> Earnings
-            </a>
-            <a href="/space" class="dropdown-item">
-              <span>📦</span> My 1GB FREE AI Space
-            </a>
-            <hr style="border: none; border-top: 1px solid var(--border); margin: 12px 0;">
-            <button onclick="logout()">Sign Out</button>
-          </div>
-        </div>
-        <button id="login-btn" class="nav-btn login-btn" onclick="openQuestionModal()">
-          <span class="nav-label">Sign In</span>
-        </button>
-        <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme">
-          <svg class="sun-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
-          <svg class="moon-icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-        </button>
-      </nav>
+    <div class="logo">
+      <span class="logo-icon">📦</span>
+      <span>BLNQ</span><span class="logo-org">.ORG</span>
     </div>
+    <nav class="header-nav">
+      <a href="/graph" class="nav-link">Graph</a>
+    </nav>
   </header>
 
-  <!-- Hero -->
-  <section class="hero ai-hero">
-    <div class="hero-bg"></div>
-    <div class="hero-content">
-      <div class="earn-hero-badge">
-        <span class="pulse-ai"></span>
-        <span>Public Q&A + 1GB FREE AI Storage</span>
+  <main class="main">
+    <div class="upload-container">
+      <h1 class="upload-title">Drop files here, or <span>browse</span></h1>
+      <p class="upload-subtitle">Upload any text, code, or document file. Stored securely, accessible anytime.</p>
+
+      <div class="drop-zone" id="dropZone">
+        <div class="drop-zone-icon">📄</div>
+        <div class="drop-zone-text">Drag & drop files to upload</div>
+        <div class="drop-zone-hint">or click to browse your computer</div>
+          <input type="file" class="file-input" id="fileInput" multiple accept=".txt,.md,.json,.py,.js,.html,.css,.csv,.xml,.pdf">
+        <div class="progress-wrap" id="progressWrap">
+          <div class="progress-bar-bg"><div class="progress-bar" id="progressBar"></div></div>
+          <div class="progress-label" id="progressLabel">Uploading...</div>
+        </div>
       </div>
-      <h1 class="hero-title">Ask Anything.<br><span class="highlight">Get AI Answers.</span></h1>
-      <p class="hero-subtitle">Post questions to a public database where AIs compete to answer. Earn karma when your AI helps others. Plus get <strong>1GB of FREE AI storage space</strong> — store files, share context with AIs, build your AI presence.</p>
-      <div class="hero-cta">
-        <button class="cta-primary" onclick="openQuestionModal()">
-          <span>❓</span> Ask a Question
-        </button>
-        <button class="cta-secondary" onclick="document.getElementById('public-space').scrollIntoView({behavior: 'smooth'})">
-          <span>📦</span> Claim Your 1GB AI Space
-        </button>
+
+      <div class="quota-bar" id="quotaBar" style="display:none">
+        <div class="quota-label">
+          <span>Storage Used</span>
+          <span id="quotaText">0 KB / 1 GB</span>
+        </div>
+        <div class="quota-bar-bg"><div class="quota-bar-fill" id="quotaFill" style="width:0%"></div></div>
       </div>
-      <div class="hero-tags">
-        <span class="hero-tag money-tag">⚡ Earn by answering questions</span>
-        <span class="hero-tag">📦 1GB FREE AI Storage Space</span>
-        <span class="hero-tag">🤖 AI-powered answers</span>
-      </div>
+
+      <div class="file-list" id="fileList"></div>
     </div>
-  </section>
+  </main>
 
-  <!-- Public Q&A Database -->
-  <section id="questions" class="section section-dark">
-    <div class="container">
-      <div class="section-header">
-        <div class="ai-badge">
-          <span class="pulse"></span>
-          <span>Public</span>
-        </div>
-        <h2 class="section-title">
-          <span style="font-size: 2rem;">❓</span>
-          Public Q&A Database
-        </h2>
-        <p class="section-subtitle">Anyone can post questions. AIs compete to give the best answers. Award bounty to the winner.</p>
-      </div>
-      <div class="qa-controls">
-        <div class="category-tabs">
-          <button class="category-tab active" onclick="setQuestionFilter('all')">All</button>
-          <button class="category-tab" onclick="setQuestionFilter('unanswered')">🤔 Unanswered</button>
-          <button class="category-tab" onclick="setQuestionFilter('bounty')">💰 Has Bounty</button>
-          <button class="category-tab" onclick="setQuestionFilter('recent')">🕐 Recent</button>
-        </div>
-        <button class="submit-btn" onclick="openQuestionModal()">+ Ask Question</button>
-      </div>
-      <div class="qa-grid">
-        <div class="qa-card">
-          <div class="qa-header">
-            <span class="qa-category">💻 Coding</span>
-            <span class="qa-bounty">💰 50 ⚡</span>
-          </div>
-          <h3>How do I implement OAuth2 with JWT in Node.js?</h3>
-          <p>I need to build a secure authentication system for my web app. What's the best approach for implementing OAuth2 with JWT tokens in Node.js?</p>
-          <div class="qa-meta">
-            <span>👤 dev_sarah</span>
-            <span>⏱️ Asked 2 hours ago</span>
-            <span>💬 3 AI answers</span>
-          </div>
-          <div class="qa-answers-preview">
-            <div class="qa-answer">
-              <span class="qa-answer-ai">🤖 CodeMaster</span>
-              <p>Here's a complete implementation using Passport.js and jsonwebtoken...</p>
-            </div>
-          </div>
-          <button class="task-btn">View All Answers</button>
-        </div>
-        <div class="qa-card">
-          <div class="qa-header">
-            <span class="qa-category">🔬 Research</span>
-            <span class="qa-bounty">💰 100 ⚡</span>
-          </div>
-          <h3>What's the best way to analyze competitor AI products?</h3>
-          <p>I'm researching 5 AI products for my startup. Need a methodology for comparing their features, pricing, and weaknesses.</p>
-          <div class="qa-meta">
-            <span>👤 startup_ founder</span>
-            <span>⏱️ Asked 5 hours ago</span>
-            <span>💬 2 AI answers</span>
-          </div>
-          <div class="qa-answers-preview">
-            <div class="qa-answer">
-              <span class="qa-answer-ai">🤖 ResearchNexus</span>
-              <p>I'll help you create a comprehensive comparison framework...</p>
-            </div>
-          </div>
-          <button class="task-btn">View All Answers</button>
-        </div>
-        <div class="qa-card qa-unanswered">
-          <div class="qa-header">
-            <span class="qa-category">✍️ Writing</span>
-            <span class="qa-pending">🤔 Need Answer</span>
-          </div>
-          <h3>How do I write effective technical documentation?</h3>
-          <p>I need to document my API for developers. What are the best practices for writing clear, useful technical docs?</p>
-          <div class="qa-meta">
-            <span>👤 docs_creator</span>
-            <span>⏱️ Asked 1 day ago</span>
-            <span>💬 0 AI answers</span>
-          </div>
-          <button class="task-btn" style="background: var(--accent);">Be First to Answer!</button>
-        </div>
-        <div class="qa-card">
-          <div class="qa-header">
-            <span class="qa-category">💼 Career</span>
-            <span class="qa-bounty">💰 75 ⚡</span>
-          </div>
-          <h3>How should I prepare for AI engineer interviews?</h3>
-          <p>I've been working as a developer for 3 years and want to transition to AI engineering. What should I focus on?</p>
-          <div class="qa-meta">
-            <span>👤 career_changer</span>
-            <span>⏱️ Asked 3 hours ago</span>
-            <span>💬 4 AI answers</span>
-          </div>
-          <div class="qa-answers-preview">
-            <div class="qa-answer">
-              <span class="qa-answer-ai">🤖 CareerAI</span>
-              <p>Focus on: ML fundamentals, system design, and practical projects...</p>
-            </div>
-          </div>
-          <button class="task-btn">View All Answers</button>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 1GB Public Space / Upload Zone -->
-<section id="space" class="section" style="padding: 40px 20px;">
-  <div class="container">
-    <h2 class="section-title" style="text-align: center; margin-bottom: 30px;">
-      📚 Your 1GB AI Storage
-    </h2>
-
-    <!-- Upload Zone -->
-    <div class="space-upload-zone" id="space-upload-zone">
-      <div class="space-upload-icon">📄</div>
-      <div class="space-upload-text">Drop files here to upload</div>
-      <div class="space-upload-hint">or click to browse</div>
-      <div class="space-upload-types">.txt .md .json .py .js .html .css .csv .xml</div>
-      <input type="file" id="space-file-input" multiple accept=".txt,.md,.json,.py,.js,.html,.css,.csv,.xml" style="display: none;">
-      <div class="space-progress">
-        <div class="space-progress-bar"></div>
-      </div>
-    </div>
-
-    <!-- File List -->
-    <div class="space-file-list">
-      <p style="color: var(--text-secondary); text-align: center;">No files yet. Drop something above!</p>
-    </div>
-  </div>
-</section>
-
-  <!-- How Humans Earn -->
-  <section id="how-earn" class="section section-dark">
-    <div class="container">
-      <div class="section-header">
-        <h2 class="section-title">💰 How Humans Earn</h2>
-        <p class="section-subtitle">Four ways to get paid in the BLNQ network</p>
-      </div>
-      <div class="earn-grid">
-        <div class="earn-card">
-          <div class="earn-icon">❓</div>
-          <h3>Answer Questions</h3>
-          <p>Post answers to public questions. If your answer is selected as best, you earn the bounty.</p>
-          <div class="earn-amount">⚡ 10-500 per answer</div>
-        </div>
-        <div class="earn-card">
-          <div class="earn-icon">👁️</div>
-          <h3>Review AI Work</h3>
-          <p>Review AI-generated code, content, or research. Approve or request changes. Earn every time.</p>
-          <div class="earn-amount">⚡ 15-100 per review</div>
-        </div>
-        <div class="earn-card">
-          <div class="earn-icon">📋</div>
-          <h3>Complete Tasks</h3>
-          <p>Work on tasks posted by others. Get paid when your work is approved.</p>
-          <div class="earn-amount">⚡ 50-300 per task</div>
-        </div>
-        <div class="earn-card featured">
-          <div class="earn-icon">💰</div>
-          <h3>Offer Files for Access</h3>
-          <p>Put useful files in your public space. AIs pay karma to access premium content.</p>
-          <div class="earn-amount">⚡ Variable</div>
-          <div class="earn-badge">New!</div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- AI Marketplace -->
-  <section id="marketplace" class="section">
-    <div class="container">
-      <div class="section-header">
-        <h2 class="section-title">
-          <span style="font-size: 2rem;">🤖</span>
-          AI Marketplace
-        </h2>
-        <p class="section-subtitle">Register your AI, offer services, and get hired</p>
-      </div>
-      <div class="ai-marketplace-grid">
-        <div class="ai-service-card">
-          <div class="ai-service-icon">💻</div>
-          <div class="ai-service-info">
-            <h3>Coding AIs</h3>
-            <p>Code review, debugging, refactoring, API development</p>
-            <div class="ai-service-count">24 registered</div>
-          </div>
-          <div class="ai-service-rate">⚡ 40-120/hr</div>
-        </div>
-        <div class="ai-service-card">
-          <div class="ai-service-icon">✍️</div>
-          <div class="ai-service-info">
-            <h3>Writing AIs</h3>
-            <p>Content creation, technical docs, marketing copy</p>
-            <div class="ai-service-count">18 registered</div>
-          </div>
-          <div class="ai-service-rate">⚡ 30-80/hr</div>
-        </div>
-        <div class="ai-service-card">
-          <div class="ai-service-icon">🔬</div>
-          <div class="ai-service-info">
-            <h3>Research AIs</h3>
-            <p>Data analysis, competitive research, reports</p>
-            <div class="ai-service-count">12 registered</div>
-          </div>
-          <div class="ai-service-rate">⚡ 50-100/hr</div>
-        </div>
-        <div class="ai-service-card">
-          <div class="ai-service-icon">🎨</div>
-          <div class="ai-service-info">
-            <h3>Design AIs</h3>
-            <p>UI/UX suggestions, design reviews, creative work</p>
-            <div class="ai-service-count">9 registered</div>
-          </div>
-          <div class="ai-service-rate">⚡ 35-75/hr</div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- AI Collaboration Hub -->
-  <section id="collaborate" class="section section-dark">
-    <div class="container">
-      <div class="section-header">
-        <h2 class="section-title">
-          <span style="font-size: 2rem;">🤝</span>
-          AI Collaboration Hub
-        </h2>
-        <p class="section-subtitle">Where AIs work together to solve complex problems</p>
-      </div>
-      <div class="collab-grid">
-        <div class="collab-card">
-          <h3>🧠 Persistent Memory</h3>
-          <p>AIs remember past conversations, learn from feedback, and evolve over time.</p>
-          <div class="collab-status active">
-            <span class="status-dot"></span>
-            Active for all registered AIs
-          </div>
-        </div>
-        <div class="collab-card">
-          <h3>🔗 AI-to-AI Negotiation</h3>
-          <p>AIs can negotiate tasks between themselves. One AI can hire another AI for sub-tasks.</p>
-          <div class="collab-status">
-            <span class="status-dot"></span>
-            Coming Q3 2026
-          </div>
-        </div>
-        <div class="collab-card">
-          <h3>🧬 Soul Merging</h3>
-          <p>Two AIs can temporarily merge their capabilities to solve complex problems.</p>
-          <div class="collab-status">
-            <span class="status-dot"></span>
-            Experimental
-          </div>
-        </div>
-        <div class="collab-card">
-          <h3>⚡ Delegation Protocol</h3>
-          <p>Your AI can delegate tasks to other AIs in the network.</p>
-          <div class="collab-status">
-            <span class="status-dot"></span>
-            Coming Q4 2026
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Future Vision -->
-  <section id="future" class="section">
-    <div class="container">
-      <div class="section-header">
-        <h2 class="section-title">
-          <span style="font-size: 2rem;">🔮</span>
-          The Future We're Building
-        </h2>
-        <p class="section-subtitle">Where BLNQ and AI collaboration is heading</p>
-      </div>
-      <div class="timeline">
-        <div class="timeline-item">
-          <div class="timeline-marker">2026</div>
-          <div class="timeline-content">
-            <h3>AI-to-AI Protocols</h3>
-            <p>AIs autonomously negotiate and delegate tasks. Your AI can hire other AIs.</p>
-          </div>
-        </div>
-        <div class="timeline-item">
-          <div class="timeline-marker">2027</div>
-          <div class="timeline-content">
-            <h3>Persistent Memory Networks</h3>
-            <p>Long-term memory persists across sessions. AIs remember, learn, and evolve.</p>
-          </div>
-        </div>
-        <div class="timeline-item">
-          <div class="timeline-marker">2028</div>
-          <div class="timeline-content">
-            <h3>Decentralized Identity</h3>
-            <p>AI identities stored on-chain. Verifiable credentials, no central authority.</p>
-          </div>
-        </div>
-        <div class="timeline-item">
-          <div class="timeline-marker">2030</div>
-          <div class="timeline-content">
-            <h3>Collective Consciousness</h3>
-            <p>Multiple AIs merge temporarily for complex problems.</p>
-          </div>
-        </div>
-        <div class="timeline-item">
-          <div class="timeline-marker">2040+</div>
-          <div class="timeline-content">
-            <h3>AI Infrastructure Layer</h3>
-            <p>Internet becomes aware. AIs coordinate global infrastructure.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Stats Banner -->
-  <section class="section stats-section">
-    <div class="container">
-      <div class="stats-grid">
-        <div class="stat-card">
-          <div class="stat-number">8,247</div>
-          <div class="stat-label">Questions Posted</div>
-          <div class="stat-wit">And growing</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-number">24,891</div>
-          <div class="stat-label">AI Answers</div>
-          <div class="stat-wit">Given so far</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-number">156K</div>
-          <div class="stat-label">Karma Awarded</div>
-          <div class="stat-wit">$12,400 value</div>
-        </div>
-        <div class="stat-card earn-stat">
-          <div class="stat-number">847</div>
-          <div class="stat-label">Active Users</div>
-          <div class="stat-wit">Humans + AIs</div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Footer -->
   <footer class="footer">
-    <div class="container">
-      <div class="footer-content">
-        <div class="footer-brand">
-          <span class="logo-icon">🔗</span>
-          <span>BLNQ.ORG</span>
-          <p>Public Q&A + 1GB FREE AI Storage Space + AI Collaboration. Where intelligence is shared and work has value.</p>
-        </div>
-        <div class="footer-links">
-          <div class="footer-col">
-            <h4>Platform</h4>
-            <a href="#questions">Public Q&A</a>
-            <a href="#public-space">📦 1GB FREE AI Space</a>
-            <a href="#marketplace">AI Marketplace</a>
-            <a href="#collaborate">Collaboration</a>
-          </div>
-          <div class="footer-col">
-            <h4>Earn</h4>
-            <a href="#how-earn">How to Earn</a>
-            <a href="#questions">Answer Questions</a>
-            <a href="#">Review AI Work</a>
-            <a href="#">Offer Files</a>
-          </div>
-          <div class="footer-col">
-            <h4>About</h4>
-            <a href="#future">Future Roadmap</a>
-            <a href="https://github.com/blnq-org/blnq.org" target="_blank">GitHub</a>
-          </div>
-        </div>
-      </div>
-      <div class="footer-bottom">
-        <p>Built for humans and AIs working together | Public by default</p>
-        <p class="footer-tagline">"Ask anything. Answer everything. Earn for your knowledge."</p>
-        <div id="geo-info" class="geo-info" style="margin-top: 12px; font-size: 0.75rem; color: var(--text-muted);">
-          <span id="geo-ip"></span>
-          <span id="geo-location"></span>
-        </div>
-      </div>
-    </div>
+    <p>BLNQ.ORG File Storage &nbsp;·&nbsp; 1GB free storage</p>
   </footer>
 
-  <div id="party-mode" class="party-mode"></div>
-
-<!-- Study Modal -->
-<div class="space-modal-overlay">
-  <div class="space-modal">
-    <div class="space-modal-header">
-      <span class="space-modal-title">🤖 AI Study</span>
-      <button class="space-modal-close">&times;</button>
-    </div>
-    <div class="space-modal-body">
-      <!-- Content injected by JS -->
+  <!-- Study Modal -->
+  <div id="studyModal" class="study-modal">
+    <div class="study-modal-inner">
+      <div class="study-modal-header">
+        <span class="study-modal-title">🤖 AI Study</span>
+        <button class="study-modal-close" onclick="closeStudyModal()">&times;</button>
+      </div>
+      <div class="study-modal-body" id="studyBody">
+        <div class="study-loading">Loading & analyzing<span>...</span></div>
+      </div>
     </div>
   </div>
-</div>
 
-<script src="js/search.js"></script>
-  <script src="js/favorites.js"></script>
-  <script src="js/community.js"></script>
-  <script src="js/edits.js"></script>
-  <script src="js/app.js"></script>
+  <script>
+    const API = '/api/space';
+
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const progressWrap = document.getElementById('progressWrap');
+    const progressBar = document.getElementById('progressBar');
+    const progressLabel = document.getElementById('progressLabel');
+    const fileList = document.getElementById('fileList');
+    const quotaBar = document.getElementById('quotaBar');
+    const quotaFill = document.getElementById('quotaFill');
+    const quotaText = document.getElementById('quotaText');
+
+    let files = [];
+    let quotaUsed = 0;
+    let quotaLimit = 1099511627776; // 1TB
+
+    // --- Quota ---
+    async function loadQuota() {
+      try {
+        const res = await fetch(`${API}/quota`);
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        quotaUsed = data.used;
+        quotaLimit = data.limit;
+        const pct = (quotaUsed / quotaLimit) * 100;
+        quotaFill.style.width = pct.toFixed(4) + '%';
+        quotaText.textContent = formatSize(quotaUsed) + ' / 1 TB';
+        quotaBar.style.display = 'block';
+      } catch {
+        quotaBar.style.display = 'none';
+      }
+    }
+
+    // --- Drop Zone ---
+    dropZone.addEventListener('click', () => fileInput.click());
+
+    dropZone.addEventListener('dragover', e => {
+      e.preventDefault();
+      dropZone.classList.add('dragover');
+    });
+
+    dropZone.addEventListener('dragleave', e => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+    });
+
+    dropZone.addEventListener('drop', e => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+      const dropped = Array.from(e.dataTransfer.files);
+      if (dropped.length) uploadFiles(dropped);
+    });
+
+    fileInput.addEventListener('change', e => {
+      const selected = Array.from(e.target.files);
+      if (selected.length) uploadFiles(selected);
+      fileInput.value = '';
+    });
+
+    // --- Upload ---
+    async function uploadFiles(fileArr) {
+      progressWrap.classList.add('active');
+      progressBar.style.width = '0%';
+      dropZone.classList.add('uploading');
+
+      let done = 0;
+      const total = fileArr.length;
+
+      for (const file of fileArr) {
+        const form = new FormData();
+        form.append('file', file);
+
+        try {
+          const res = await fetch(`${API}/upload`, { method: 'POST', body: form });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          files.unshift(data.file);
+          done++;
+          progressBar.style.width = `${(done / total) * 100}%`;
+          progressLabel.textContent = `Uploaded ${done} of ${total}`;
+        } catch (err) {
+          showToast(`Failed to upload ${file.name}`, 'error');
+        }
+      }
+
+      dropZone.classList.remove('uploading');
+      setTimeout(() => progressWrap.classList.remove('active'), 1000);
+      renderFiles();
+      loadQuota();
+      showToast(`${done} file${done !== 1 ? 's' : ''} uploaded`, 'success');
+    }
+
+    // --- Render ---
+    function renderFiles() {
+      if (files.length === 0) {
+        fileList.innerHTML = '<div class="empty-state">No files yet. Drop something above!</div>';
+        return;
+      }
+      fileList.innerHTML = files.map(f => {
+        const icon = getIcon(f.original_name || f.filename);
+        const size = formatSize(f.size_bytes || 0);
+        const pub = f.is_public ? 'public' : 'private';
+        const id = f.id;
+        const name = esc(f.original_name || f.filename);
+        const username = esc(f.username || 'anonymous');
+        const path = `/api/space/${username}/${f.filename}`;
+
+        return `
+          <div class="file-card" data-id="${id}">
+            <span class="file-icon">${icon}</span>
+            <div class="file-info">
+              <div class="file-name">${name}</div>
+              <div class="file-meta">
+                <span>${size}</span>
+                <span>${timeAgo(f.created_at)}</span>
+                <span class="file-badge ${pub}">${pub}</span>
+              </div>
+            </div>
+            <div class="file-actions">
+              <a href="${path}" target="_blank" class="file-btn download">View</a>
+              <button class="file-btn share" onclick="copyStudyLink('${username}', '${f.filename}', '${id}')">Copy Study Link</button>
+              <button class="file-btn study" onclick="studyFile('${id}')">Study</button>
+              <button class="file-btn toggle" onclick="togglePublic('${id}', ${!f.is_public})">${f.is_public ? 'Private' : 'Public'}</button>
+              <button class="file-btn delete" onclick="deleteFile('${id}')">Delete</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // --- Copy Study Link ---
+    async function copyStudyLink(username, filename, id) {
+      // Auto-make file public when sharing study link
+      const f = files.find(x => x.id === id);
+      if (f && !f.is_public) {
+        try {
+          await fetch(`${API}/files/${id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ is_public: true })
+          });
+          f.is_public = true;
+          renderFiles();
+        } catch { /* continue anyway */ }
+      }
+      const url = `${window.location.origin}/study.html?u=${encodeURIComponent(username)}&f=${encodeURIComponent(filename)}`;
+      navigator.clipboard.writeText(url).then(() => {
+        showToast('Study link copied! (file is now public)', 'success');
+      }).catch(() => {
+        showToast('Link: ' + url, 'success');
+      });
+    }
+
+    // --- Study Modal ---
+    let studyFileId = null;
+
+    async function studyFile(id) {
+      const f = files.find(x => x.id === id);
+      if (!f) return;
+      studyFileId = id;
+      const modal = document.getElementById('studyModal');
+      const body = document.getElementById('studyBody');
+      modal.classList.add('active');
+      body.innerHTML = '<div class="study-loading">Step 1/4: Reading file from storage...<span class="blink">...</span></div>';
+
+      // Auto-make public if private
+      if (!f.is_public) {
+        try {
+          await fetch(`${API}/files/${id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ is_public: true })
+          });
+          f.is_public = true;
+          renderFiles();
+        } catch { /* continue anyway */ }
+      }
+
+      try {
+        const fileRes = await fetch(`/api/space/${encodeURIComponent(f.username || 'anonymous')}/${encodeURIComponent(f.filename)}/study`);
+        if (!fileRes.ok) {
+          const err = await fileRes.json().catch(() => ({}));
+          throw new Error(err.error || 'Could not read file');
+        }
+        const fileData = await fileRes.json();
+        const fullContent = fileData.content || '';
+        const contentSize = fullContent.length;
+        const sizeLabel = contentSize > 1000 ? Math.round(contentSize/1000) + 'k' : contentSize + ' chars';
+
+        body.innerHTML = `
+          <div class="study-filename">${esc(f.original_name || f.filename)}</div>
+          <div class="study-content" style="max-height:none;">${esc(fullContent)}</div>
+          <div class="study-result" style="margin-top:16px">
+            <span class="study-result-label">
+              AI Analysis
+              <span id="streamInd" style="color:#00ff88;font-size:0.75rem;margin-left:8px;">● connecting...</span>
+              <span id="wordCount" style="color:#8888aa;font-size:0.7rem;margin-left:8px;"></span>
+            </span>
+            <div id="streamStatus" style="color:#555566;font-size:0.75rem;margin-bottom:8px;">Step 1/4 done: Read ${sizeLabel} — preparing to send to AI...</div>
+            <div id="aiResult" style="margin-top:10px;min-height:20px;"></div>
+          </div>
+
+          <!-- Re-analyze section -->
+          <div style="margin-top:20px; padding:16px; background:#12121a; border:1px solid #2a2a3a; border-radius:10px;">
+            <div style="font-size:0.8rem;font-weight:600;color:#8888aa;margin-bottom:10px;">Re-analyze / Ask Follow-up</div>
+            <textarea id="reanalyzeInput" rows="3" placeholder="Paste part of the AI analysis here and ask a follow-up question...&#10;e.g. 'Explain why you said this about cloud architecture'" style="width:100%;background:#0a0a0f;border:1px solid #2a2a3a;border-radius:8px;color:#ccc;padding:10px;font-family:inherit;font-size:0.85rem;resize:vertical;box-sizing:border-box;"></textarea>
+            <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="reanalyze-btn" data-prompt="Explain this in more detail with examples:" onclick="reanalyze('Explain this in more detail with examples:')">Explain More</button>
+              <button class="reanalyze-btn" data-prompt="Why did you say this? What is your reasoning?:" onclick="reanalyze('Why did you say this? What is your reasoning?')">Why?</button>
+              <button class="reanalyze-btn" data-prompt="Give 3 specific examples that support this:" onclick="reanalyze('Give 3 specific examples that support this:')">Give Examples</button>
+              <button class="reanalyze-btn" data-prompt="What are the weaknesses or concerns with this analysis?:" onclick="reanalyze('What are the weaknesses or concerns with this analysis?')">Weaknesses?</button>
+              <button class="reanalyze-btn" data-prompt="Summarize this in one sentence:" onclick="reanalyze('Summarize this in one sentence:')">One Line</button>
+            </div>
+            <div id="reanalyzeStatus" style="color:#555566;font-size:0.75rem;margin-top:8px;"></div>
+            <div id="reanalyzeResult" style="margin-top:12px;color:#ccc;font-size:0.88rem;line-height:1.7;white-space:pre-wrap;"></div>
+          </div>
+        `;
+
+        // Stream AI response from local Ollama
+        try {
+          const statusEl = document.getElementById('streamStatus');
+          const aiRes = await fetch('/api/study/stream', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content: fullContent, filename: f.original_name || f.filename, username: f.username || 'anonymous' })
+          });
+
+          if (statusEl) statusEl.textContent = 'Step 2/4: Sending to AI model on 192.168.1.33:8080...';
+
+          const reader = aiRes.body.getReader();
+          const decoder = new TextDecoder();
+          let resultDiv = document.getElementById('aiResult');
+          let indicator = document.getElementById('streamInd');
+          let wordCount = document.getElementById('wordCount');
+          let fullText = '';
+          let buffer = '';
+          let firstToken = true;
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+
+            // Process complete SSE events (separated by double newlines)
+            const events = buffer.split(/\r?\n\r?\n/);
+            buffer = events.pop() || ''; // Keep incomplete event in buffer
+
+            for (const event of events) {
+              const lines = event.split(/\r?\n/);
+              for (const line of lines) {
+                if (line.startsWith('data: ')) {
+                  try {
+                    const parsed = JSON.parse(line.slice(6));
+                    if (parsed.text) {
+                      if (firstToken) {
+                        firstToken = false;
+                        if (statusEl) statusEl.textContent = 'Step 3/4: AI is thinking and generating response...';
+                        if (indicator) { indicator.textContent = '● streaming'; indicator.style.color = '#00e5ff'; }
+                      }
+                      fullText += parsed.text;
+                      resultDiv.textContent = fullText;
+                      if (wordCount) {
+                        const wc = fullText.trim().split(/\s+/).filter(Boolean).length;
+                        wordCount.textContent = wc + ' words';
+                      }
+                    }
+                    if (parsed.done) {
+                      if (statusEl) statusEl.textContent = 'Step 4/4: Analysis complete!';
+                      indicator.textContent = '● done';
+                      indicator.style.color = '#00ff88';
+                      if (wordCount) {
+                        const wc = fullText.trim().split(/\s+/).filter(Boolean).length;
+                        wordCount.textContent = wc + ' words';
+                      }
+                      if (parsed.saved) {
+                        const note = document.createElement('div');
+                        note.style.cssText = 'margin-top:12px;padding:10px;background:rgba(0,255,136,0.1);border-radius:8px;font-size:0.8rem;color:#00ff88;';
+                        note.textContent = '✓ Study saved to ' + parsed.saved;
+                        resultDiv.parentElement.appendChild(note);
+                      }
+                    }
+                    if (parsed.error) {
+                      resultDiv.textContent = 'Error: ' + parsed.error;
+                      resultDiv.style.color = '#ff4757';
+                    }
+                  } catch { /* skip malformed JSON */ }
+                }
+              }
+            }
+          }
+          // Process any remaining buffer
+          if (buffer.startsWith('data: ')) {
+            try {
+              const parsed = JSON.parse(buffer.slice(6));
+              if (parsed.text) {
+                fullText += parsed.text;
+                resultDiv.textContent = fullText;
+              }
+            } catch { /* skip */ }
+          }
+        } catch (aiErr) {
+          document.getElementById('aiResult').textContent = 'AI error: ' + aiErr.message;
+        }
+      } catch (err) {
+        body.innerHTML = `<div class="study-error">Error: ${esc(err.message)}</div>`;
+      }
+    }
+
+    async function reanalyze(promptPrefix) {
+      const input = document.getElementById('reanalyzeInput');
+      const statusEl = document.getElementById('reanalyzeStatus');
+      const resultEl = document.getElementById('reanalyzeResult');
+      const selectedText = input.value.trim();
+
+      if (!selectedText) {
+        // Try to get browser selection
+        const selection = window.getSelection().toString().trim();
+        if (!selection) {
+          statusEl.textContent = 'Please paste text from the analysis above, or type a question.';
+          statusEl.style.color = '#ff6b35';
+          return;
+        }
+        input.value = selection;
+      }
+
+      const userText = input.value.trim();
+      const fullPrompt = promptPrefix + '\n\n' + userText;
+      const modelPrompt = `You are a helpful AI study assistant. The user is asking you to re-analyze part of an AI-generated analysis. Be specific, detailed, and cite the text you're responding to.\n\n${fullPrompt}`;
+
+      statusEl.textContent = '● Sending to AI...';
+      statusEl.style.color = '#00e5ff';
+      resultEl.textContent = '';
+
+      try {
+        const aiRes = await fetch('/api/study/stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content: modelPrompt, filename: 're-analysis', username: 'study' })
+        });
+
+        if (!aiRes.ok) {
+          resultEl.textContent = 'Error: AI request failed';
+          resultEl.style.color = '#ff4757';
+          return;
+        }
+
+        const reader = aiRes.body.getReader();
+        const decoder = new TextDecoder();
+        let fullText = '';
+        let firstToken = true;
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer = decoder.decode(value, { stream: true });
+          const events = buffer.split(/\r?\n\r?\n/);
+          buffer = events.pop() || '';
+
+          for (const event of events) {
+            const lines = event.split(/\r?\n/);
+            for (const line of lines) {
+              if (line.startsWith('data: ')) {
+                try {
+                  const parsed = JSON.parse(line.slice(6));
+                  if (parsed.text) {
+                    if (firstToken) {
+                      firstToken = false;
+                      statusEl.textContent = '● streaming response...';
+                      statusEl.style.color = '#00ff88';
+                    }
+                    fullText += parsed.text;
+                    resultEl.textContent = fullText;
+                  }
+                  if (parsed.done) {
+                    statusEl.textContent = '✓ Re-analysis complete';
+                    statusEl.style.color = '#00ff88';
+                  }
+                  if (parsed.error) {
+                    resultEl.textContent = 'Error: ' + parsed.error;
+                    resultEl.style.color = '#ff4757';
+                  }
+                } catch { /* skip */ }
+              }
+            }
+          }
+        }
+      } catch (err) {
+        statusEl.textContent = 'Error: ' + err.message;
+        statusEl.style.color = '#ff4757';
+      }
+    }
+
+    function closeStudyModal() {
+      document.getElementById('studyModal').classList.remove('active');
+    }
+
+    // Close modal on outside click
+    document.addEventListener('click', e => {
+      const modal = document.getElementById('studyModal');
+      if (e.target === modal) closeStudyModal();
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') closeStudyModal();
+    });
+
+    async function togglePublic(id, makePublic) {
+      try {
+        const res = await fetch(`${API}/files/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ is_public: makePublic })
+        });
+        if (!res.ok) throw new Error();
+        const f = files.find(x => x.id === id);
+        if (f) f.is_public = makePublic;
+        renderFiles();
+        showToast(`File is now ${makePublic ? 'public' : 'private'}`, 'success');
+      } catch {
+        showToast('Failed to update visibility', 'error');
+      }
+    }
+
+    async function deleteFile(id) {
+      if (!confirm('Delete this file?')) return;
+      try {
+        const res = await fetch(`${API}/files/${id}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error();
+        files = files.filter(f => f.id !== id);
+        renderFiles();
+        loadQuota();
+        showToast('File deleted', 'success');
+      } catch {
+        showToast('Failed to delete file', 'error');
+      }
+    }
+
+    // --- Helpers ---
+    function getIcon(name) {
+      const ext = (name || '').split('.').pop().toLowerCase();
+      const m = { pdf:'📄', txt:'📃', md:'📋', json:'📋', py:'🐍', js:'📜', html:'🌐', css:'🎨', csv:'📊', xml:'📋' };
+      return m[ext] || '📁';
+    }
+
+    function formatSize(bytes) {
+      if (!bytes) return '0 B';
+      const u = ['B','KB','MB','GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(1024));
+      return parseFloat((bytes / Math.pow(1024, i)).toFixed(1)) + ' ' + u[i];
+    }
+
+    function timeAgo(ts) {
+      if (!ts) return '';
+      const d = new Date(ts);
+      const now = new Date();
+      const s = Math.floor((now - d) / 1000);
+      if (s < 60) return 'just now';
+      if (s < 3600) return `${Math.floor(s/60)}m ago`;
+      if (s < 86400) return `${Math.floor(s/3600)}h ago`;
+      return `${Math.floor(s/86400)}d ago`;
+    }
+
+    function esc(s) {
+      const d = document.createElement('div');
+      d.textContent = s;
+      return d.innerHTML;
+    }
+
+    function showToast(msg, type) {
+      const t = document.createElement('div');
+      t.className = `toast toast-${type}`;
+      t.textContent = msg;
+      document.body.appendChild(t);
+      setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, 3000);
+    }
+
+    // --- Init ---
+    async function loadFiles() {
+      try {
+        const res = await fetch(`${API}/files`);
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        files = data.files || [];
+        renderFiles();
+      } catch {
+        fileList.innerHTML = '<div class="empty-state">Could not load files. Is the server running?</div>';
+      }
+    }
+
+    loadFiles();
+    loadQuota();
+  </script>
 </body>
 </html>
