@@ -291,7 +291,13 @@ const GraphModule = {
     const nodes = this.cy.nodes();
     if (nodes.length === 0) return;
 
-    // Build adjacency list from edges
+    // Store current positions
+    const currentPositions = {};
+    nodes.forEach(n => {
+      currentPositions[n.id()] = { ...n.position() };
+    });
+
+    // Compute new tree positions
     const adj = {};
     nodes.forEach(n => adj[n.id()] = []);
     this.cy.edges().forEach(e => {
@@ -301,7 +307,6 @@ const GraphModule = {
       if (adj[tgt]) adj[tgt].push(src);
     });
 
-    // Find root: node with most connections or just pick first high-degree node
     let rootId = nodes[0].id();
     let maxDegree = 0;
     nodes.forEach(n => {
@@ -312,12 +317,9 @@ const GraphModule = {
       }
     });
 
-    // BFS to build tree structure and find levels
     const levels = {};
-    const parent = {};
     const queue = [rootId];
     levels[rootId] = 0;
-    parent[rootId] = null;
 
     while (queue.length > 0) {
       const curr = queue.shift();
@@ -326,39 +328,44 @@ const GraphModule = {
       for (const nbr of neighbors) {
         if (levels[nbr] === undefined) {
           levels[nbr] = level;
-          parent[nbr] = curr;
           queue.push(nbr);
         }
       }
     }
 
-    // Group nodes by level
     const byLevel = {};
     Object.entries(levels).forEach(([id, lvl]) => {
       if (!byLevel[lvl]) byLevel[lvl] = [];
       byLevel[lvl].push(id);
     });
 
-    // Assign positions: each level gets a row, nodes spread horizontally
     const levelHeight = 120;
     const centerX = this.cy.width() / 2;
+    const newPositions = {};
 
     Object.entries(byLevel).forEach(([lvl, ids]) => {
       const y = parseInt(lvl) * levelHeight + 100;
       const totalWidth = ids.length * 120;
       ids.forEach((id, i) => {
-        const node = this.cy.getElementById(id);
         const x = centerX - totalWidth / 2 + i * 120 + 60;
-        node.position({ x, y });
+        newPositions[id] = { x, y };
       });
     });
 
-    // Draw edges as straight lines between parent-child
-    this.cy.edges().style({
-      'curve-style': 'straight'
+    // Animate nodes to new positions
+    nodes.forEach(n => {
+      const newPos = newPositions[n.id()];
+      if (newPos) {
+        n.animate({
+          position: newPos,
+          duration: 500,
+          easing: 'ease-out-cubic'
+        });
+      }
     });
 
-    this.cy.fit();
+    this.cy.edges().style({ 'curve-style': 'straight' });
+    this.cy.fit(50);
   },
 
   applyTimelineLayout(graphNodes) {
@@ -428,15 +435,23 @@ const GraphModule = {
     laneAssignments[n.id] = bestLane;
     laneEndTimes[bestLane] = x + 100;
 
-    node.position({ x, y });
+    node.animate({
+      position: { x, y },
+      duration: 500,
+      easing: 'ease-out-cubic'
+    });
   });
 
   // Style edges for timeline (horizontal for same-user chains)
-  this.cy.edges().style({
-    'curve-style': 'straight',
-    'line-style': 'dashed',
-    'opacity': 0.3,
-    'width': 1
+  this.cy.edges().animate({
+    style: {
+      'curve-style': 'straight',
+      'line-style': 'dashed',
+      'opacity': 0.3,
+      'width': 1
+    },
+    duration: 300,
+    fit: true
   });
 
   // Add time axis labels (create SVG overlay if needed, or just fit)
