@@ -66,6 +66,16 @@ const NODE_COLORS = {
   tag: '#475569'        // dark slate
 };
 
+/**
+ * @typedef {Object} GraphNode
+ * @property {string} id - Unique node identifier
+ * @property {string} type - Node type (user, submission, file, etc.)
+ * @property {string} label - Display label
+ * @property {string} [subtitle] - Optional subtitle
+ * @property {Object} [metadata] - Optional metadata
+ * @property {number} [weight] - Importance score (0-1), computed via PageRank-inspired algorithm
+ */
+
 // Helper: make node ID
 function makeNodeId(type, id) {
   return `${type}_${id}`;
@@ -619,6 +629,68 @@ async function getNodeEdges(nodeId) {
   return allEdges.filter(e => e.source === nodeId || e.target === nodeId);
 }
 
+/**
+ * Compute importance weights for nodes using a PageRank-inspired algorithm.
+ * High-degree nodes (many connections) and nodes connected to other high-degree nodes score higher.
+ *
+ * @param {GraphNode[]} nodes - Array of graph nodes
+ * @param {Array<{source: string, target: string}>} edges - Array of edges
+ * @returns {Object.<string, number>} Map of node ID to weight (0-1)
+ */
+function computeNodeWeights(nodes, edges) {
+  // Build adjacency for weight propagation
+  const degree = {};
+  nodes.forEach(n => degree[n.id] = 0);
+  edges.forEach(e => {
+    degree[e.source] = (degree[e.source] || 0) + 1;
+    degree[e.target] = (degree[e.target] || 0) + 1;
+  });
+
+  // Normalize degrees to 0-1 range
+  const maxDegree = Math.max(...Object.values(degree), 1);
+  const normalizedDegree = {};
+  Object.keys(degree).forEach(id => {
+    normalizedDegree[id] = degree[id] / maxDegree;
+  });
+
+  // Iterative weight propagation (simplified PageRank-like)
+  // Start with normalized degree as initial weight
+  let weights = { ...normalizedDegree };
+
+  // Run a few iterations of weight propagation
+  for (let iter = 0; iter < 3; iter++) {
+    const newWeights = {};
+    nodes.forEach(n => {
+      // Get neighbors through edges
+      const neighbors = [];
+      edges.forEach(e => {
+        if (e.source === n.id) neighbors.push(e.target);
+        if (e.target === n.id) neighbors.push(e.source);
+      });
+
+      if (neighbors.length === 0) {
+        newWeights[n.id] = weights[n.id];
+      } else {
+        // Average weight of neighbors + own initial weight
+        const neighborAvg = neighbors.reduce((sum, nid) => sum + weights[nid], 0) / neighbors.length;
+        newWeights[n.id] = (normalizedDegree[n.id] * 0.6) + (neighborAvg * 0.4);
+      }
+    });
+    weights = newWeights;
+  }
+
+  // Normalize final weights to 0-1
+  const maxW = Math.max(...Object.values(weights), 0.001);
+  const minW = Math.min(...Object.values(weights), 0.001);
+  const range = maxW - minW || 1;
+
+  Object.keys(weights).forEach(id => {
+    weights[id] = (weights[id] - minW) / range;
+  });
+
+  return weights;
+}
+
 // Main graph aggregation function
 async function getGraph({ types, center, depth = 1, limit = 500, filter }) {
   // Load all nodes
@@ -689,23 +761,33 @@ async function getGraph({ types, center, depth = 1, limit = 500, filter }) {
   const nodeIds = new Set(allNodes.map(n => n.id));
   const filteredEdges = allEdges.filter(e => nodeIds.has(e.source) && nodeIds.has(e.target));
 
+  // Compute importance weights
+  const weights = computeNodeWeights(allNodes, filteredEdges);
+
+  // Attach weights to nodes
+  let filteredNodes = allNodes.map(n => ({
+    ...n,
+    weight: weights[n.id] || 0
+  }));
+
   // Apply limit
-  const returnedNodes = allNodes.slice(0, limit);
+  filteredNodes = filteredNodes.slice(0, limit);
   const returnedEdges = filteredEdges.slice(0, limit * 2); // Allow more edges than nodes
 
   return {
-    nodes: returnedNodes,
+    nodes: filteredNodes,
     edges: returnedEdges,
     meta: {
       totalNodes: allNodes.length,
       totalEdges: filteredEdges.length,
-      returnedNodes: returnedNodes.length,
+      returnedNodes: filteredNodes.length,
       returnedEdges: returnedEdges.length
     }
   };
 }
 
 module.exports = {
+  computeNodeWeights,
   ENTITY_TYPES,
   RELATIONSHIP_TYPES,
   NODE_COLORS,
