@@ -387,30 +387,42 @@ const SpaceModule = {
     if (this.lastStudyEntities && this.lastStudyEntities.length > 0) {
       const panel = document.getElementById('studyGraphPanel');
       const canvas = document.getElementById('studyGraphCanvas');
-      if (panel && canvas && !window.GraphIntegration) {
-        // Load the integration script if not already loaded
-        const script = document.createElement('script');
-        script.src = '/js/graph-integration.js';
-        script.onload = () => this._renderStudyOverlay();
-        document.head.appendChild(script);
-      } else if (panel && canvas) {
-        this._renderStudyOverlay();
+      if (panel && canvas) {
+        if (!window.GraphIntegration && !this._graphIntegrationLoading) {
+          // Load the integration script only once
+          this._graphIntegrationLoading = true;
+          const script = document.createElement('script');
+          script.src = '/js/graph-integration.js';
+          script.onload = () => {
+            this._graphIntegrationLoading = false;
+            this._renderStudyOverlay();
+          };
+          script.onerror = () => {
+            this._graphIntegrationLoading = false;
+            console.warn('Failed to load graph-integration.js');
+          };
+          document.head.appendChild(script);
+        } else if (window.GraphIntegration) {
+          this._renderStudyOverlay();
+        }
       }
 
-      // Wire up collapse toggle
+      // Wire up collapse toggle (once per modal open)
       const toggleBtn = document.getElementById('studyGraphToggle');
-      if (toggleBtn) {
+      if (toggleBtn && !this._toggleBtnBound) {
+        this._toggleBtnBound = true;
         toggleBtn.addEventListener('click', () => {
           const panel = document.getElementById('studyGraphPanel');
           const canvas = document.getElementById('studyGraphCanvas');
+          if (!panel) return;
           const isCollapsed = panel.classList.contains('collapsed');
           if (isCollapsed) {
             panel.classList.remove('collapsed');
-            canvas.style.display = 'block';
+            if (canvas) canvas.style.display = 'block';
             toggleBtn.textContent = '−';
           } else {
             panel.classList.add('collapsed');
-            canvas.style.display = 'none';
+            if (canvas) canvas.style.display = 'none';
             toggleBtn.textContent = '+';
           }
         });
