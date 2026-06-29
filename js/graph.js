@@ -185,6 +185,106 @@ const GraphModule = {
     }
 
     this.cy.fit();
+    // Add ghost nodes at boundary
+    const totalCount = data.meta ? data.meta.totalNodes : 0;
+    this.addGhostNodes(totalCount);
+  },
+
+  addGhostNodes(totalNodeCount) {
+    if (!this.cy) return;
+
+    // Remove existing ghost nodes
+    this.cy.nodes().forEach(n => {
+      if (n.data('isGhost')) {
+        n.remove();
+      }
+    });
+
+    // Find nodes with edges to non-existent nodes
+    const visibleIds = new Set(this.cy.nodes().map(n => n.id()));
+    const ghostCandidates = new Map(); // nodeId -> count of missing connections
+
+    this.cy.edges().forEach(e => {
+      const src = e.source().id();
+      const tgt = e.target().id();
+
+      // If source is visible but target is not, source has ghost connections
+      if (visibleIds.has(src) && !visibleIds.has(tgt)) {
+        ghostCandidates.set(src, (ghostCandidates.get(src) || 0) + 1);
+      }
+      if (visibleIds.has(tgt) && !visibleIds.has(src)) {
+        ghostCandidates.set(tgt, (ghostCandidates.get(tgt) || 0) + 1);
+      }
+    });
+
+    // Add ghost indicators to nodes with many missing connections
+    ghostCandidates.forEach((count, nodeId) => {
+      if (count < 2) return; // Only show for nodes with 2+ ghost connections
+
+      const node = this.cy.getElementById(nodeId);
+      if (node.length === 0) return;
+
+      // Add a small ghost indicator node connected to the main node
+      const ghostId = `ghost_${nodeId}`;
+      if (this.cy.getElementById(ghostId).length > 0) return;
+
+      const pos = node.position();
+      const ghostNode = {
+        data: {
+          id: ghostId,
+          label: `+${count}`,
+          fullLabel: `${count} more connections`,
+          color: '#475569',
+          type: 'ghost',
+          isGhost: true,
+          connections: count,
+          ghostFor: nodeId
+        },
+        position: {
+          x: pos.x + 40,
+          y: pos.y - 20
+        },
+        group: 'nodes'
+      };
+
+      this.cy.add([ghostNode]);
+      this.cy.add({
+        data: {
+          id: `ghost_edge_${nodeId}`,
+          source: nodeId,
+          target: ghostId,
+          type: 'ghost_connection',
+          weight: 0.5
+        },
+        group: 'edges'
+      });
+    });
+
+    // Style ghost nodes
+    this.cy.style()
+      .selector('node[isGhost = true]')
+      .style({
+        'background-color': '#475569',
+        'border-style': 'dashed',
+        'border-width': 2,
+        'border-color': '#64748b',
+        'font-size': '10px',
+        'font-weight': '700',
+        'color': '#8b8b9a',
+        'text-outline-color': '#0a0a0f',
+        'text-outline-width': 2,
+        'width': 24,
+        'height': 24,
+        'shape': 'diamond'
+      })
+      .selector('edge[type = "ghost_connection"]')
+      .style({
+        'line-style': 'dashed',
+        'line-color': '#475569',
+        'opacity': 0.4,
+        'width': 1
+      })
+      .update();
   },
 
   applyTreeLayout() {
@@ -232,6 +332,16 @@ const GraphModule = {
     this.cy.on('tap', 'node', evt => {
       const node = evt.target;
       this.selectNode(node);
+    });
+
+    // Ghost node click → expand
+    this.cy.on('tap', 'node[isGhost = true]', evt => {
+      const ghost = evt.target;
+      const targetId = ghost.data('ghostFor');
+      const targetNode = this.cy.getElementById(targetId);
+      if (targetNode.length > 0) {
+        this.expandNode(targetNode);
+      }
     });
 
     // Background tap → deselect
