@@ -184,6 +184,19 @@ async function initDb() {
     )
   `);
 
+  // Custom graph relationships table
+  await query(`
+    CREATE TABLE IF NOT EXISTS graph_relations (
+      id VARCHAR(100) PRIMARY KEY,
+      source_id VARCHAR(255) NOT NULL,
+      target_id VARCHAR(255) NOT NULL,
+      relationship_type VARCHAR(50) NOT NULL,
+      created_by VARCHAR(255),
+      created_at TIMESTAMP DEFAULT NOW(),
+      UNIQUE(source_id, target_id, relationship_type)
+    )
+  `);
+
   console.log('Database initialized');
 }
 

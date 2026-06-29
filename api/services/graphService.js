@@ -1,4 +1,5 @@
 const { Pool } = require('pg');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -395,13 +396,44 @@ async function getCommentEdges() {
 
 // Get all edges combined
 async function getAllEdgesRaw() {
-  const [userEdges, sameCategoryEdges, commentEdges] = await Promise.all([
+  const [userEdges, sameCategoryEdges, commentEdges, customEdges] = await Promise.all([
     getUserEdges(),
     getSameCategoryEdges(),
-    getCommentEdges()
+    getCommentEdges(),
+    getGraphRelationEdges()
   ]);
 
-  return [...userEdges, ...sameCategoryEdges, ...commentEdges];
+  return [...userEdges, ...sameCategoryEdges, ...commentEdges, ...customEdges];
+}
+
+// Add a custom graph relationship
+async function addGraphRelation(sourceId, targetId, type, createdBy = 'anonymous') {
+  const id = `rel_${crypto.randomBytes(8).toString('hex')}`;
+  await pool.query(
+    `INSERT INTO graph_relations (id, source_id, target_id, relationship_type, created_by)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (source_id, target_id, relationship_type) DO UPDATE SET id = $1`,
+    [id, sourceId, targetId, type, createdBy]
+  );
+  return {
+    id,
+    source: sourceId,
+    target: targetId,
+    type,
+    weight: 1
+  };
+}
+
+// Get custom graph relationship edges
+async function getGraphRelationEdges() {
+  const result = await pool.query('SELECT * FROM graph_relations');
+  return result.rows.map(r => ({
+    id: `custom_${r.id}`,
+    source: r.source_id,
+    target: r.target_id,
+    type: r.relationship_type,
+    weight: 1
+  }));
 }
 
 // Get graph stats
@@ -693,5 +725,7 @@ module.exports = {
   getNodeById,
   getNodeEdges,
   getAllEdgesRaw,
-  getGraphStats
+  getGraphStats,
+  addGraphRelation,
+  getGraphRelationEdges
 };
