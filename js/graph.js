@@ -9,7 +9,7 @@ const GraphModule = {
     currentNodes: []
   },
   filters: {
-    types: new Set(['user', 'submission', 'file', 'ai_study', 'comment', 'category']),
+    types: new Set(['user', 'submission', 'file', 'ai_study', 'ai_entity', 'comment', 'category']),
     minWeight: 0,
     depth: 2
   },
@@ -24,7 +24,8 @@ const GraphModule = {
     vote: '#ec4899',
     comment: '#8b5cf6',
     category: '#64748b',
-    tag: '#475569'
+    tag: '#475569',
+    ai_entity: '#a855f7'
   },
 
   async init() {
