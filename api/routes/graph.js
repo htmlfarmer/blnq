@@ -9,7 +9,9 @@ const {
   getNodeEdges,
   getGraphStats,
   getAllEdgesRaw,
-  makeNodeId
+  makeNodeId,
+  saveStudyEntities,
+  getStudyEntities
 } = require('../services/graphService');
 
 // 1. GET /api/graph (main endpoint)
@@ -203,6 +205,34 @@ router.get('/related/:nodeId', async (req, res) => {
   } catch (err) {
     console.error('Related error:', err);
     res.status(500).json({ error: 'Failed to get related nodes' });
+  }
+});
+
+// POST /api/graph/study-entities — save AI-extracted entities from a study
+router.post('/study-entities', async (req, res) => {
+  try {
+    const { fileId, fileName, username, entities } = req.body;
+    if (!fileId || !entities || !Array.isArray(entities)) {
+      return res.status(400).json({ error: 'fileId and entities array required' });
+    }
+
+    const results = await saveStudyEntities({ fileId, fileName, username, entities });
+    res.json({ nodes: results, saved: true });
+  } catch (err) {
+    console.error('Error saving study entities:', err);
+    res.status(500).json({ error: 'Failed to save study entities' });
+  }
+});
+
+// GET /api/graph/studies/:username — get past AI studies for a user
+router.get('/studies/:username', async (req, res) => {
+  try {
+    const { username } = req.params;
+    const studies = await getStudyEntities(username);
+    res.json({ studies });
+  } catch (err) {
+    console.error('Error fetching study entities:', err);
+    res.status(500).json({ error: 'Failed to fetch studies' });
   }
 });
 
