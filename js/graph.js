@@ -175,14 +175,8 @@ const GraphModule = {
 
     // Run force-directed layout
     if (this.currentView === 'force') {
-      this.cy.layout({
-        name: 'cose',
-        animate: true,
-        animationDuration: 1000,
-        nodeRepulsion: 8000,
-        idealEdgeLength: 100,
-        edgeElasticity: 100
-      }).run();
+      // Use WebWorker layout for smooth 60fps
+      this.runWorkerLayout();
     } else if (this.currentView === 'tree') {
       this.applyTreeLayout();
     } else if (this.currentView === 'timeline') {
@@ -751,16 +745,8 @@ const GraphModule = {
 
       // Run layout to reposition new nodes
       if (nodesToAdd.length > 0) {
-        this.cy.layout({
-          name: 'cose',
-          animate: true,
-          animationDuration: 500,
-          nodeRepulsion: 8000,
-          idealEdgeLength: 100,
-          edgeElasticity: 100,
-          fit: false,
-          padding: 50
-        }).run();
+        // Use WebWorker layout for smooth 60fps
+        this.runWorkerLayout();
       }
 
       this.showToast(`Added ${nodesToAdd.length} new nodes`, 'success');
@@ -874,17 +860,88 @@ const GraphModule = {
 
   applyForceLayout() {
     if (this.currentView !== 'force') return;
-    this.cy.layout({
-      name: 'cose',
-      animate: true,
-      animationDuration: 500,
-      animationEasing: 'ease-out-cubic',
-      nodeRepulsion: 8000,
-      idealEdgeLength: 100,
-      edgeElasticity: 100,
-      fit: true,
-      padding: 50
-    }).run();
+    if (this.worker) {
+      this.runWorkerLayout();
+    } else {
+      // Fallback to cose
+      this.cy.layout({
+        name: 'cose',
+        animate: true,
+        animationDuration: 500,
+        animationEasing: 'ease-out-cubic',
+        nodeRepulsion: 8000,
+        idealEdgeLength: 100,
+        edgeElasticity: 100,
+        fit: true,
+        padding: 50
+      }).run();
+    }
+  },
+
+  setupWorkerLayout() {
+    if (this.worker) {
+      this.worker.terminate();
+    }
+
+    this.worker = new Worker('/js/graph.worker.js');
+
+    this.worker.onmessage = (e) => {
+      const { type, positions, progress } = e.data;
+
+      if (type === 'tick' || type === 'done') {
+        // Apply positions to nodes
+        positions.forEach(pos => {
+          const node = this.cy.getElementById(pos.id);
+          if (node.length > 0) {
+            node.position(pos);
+          }
+        });
+
+        if (type === 'done') {
+          this.cy.fit(50);
+          this.saveToHash();
+        }
+      }
+    };
+
+    this.worker.onerror = (err) => {
+      console.error('Worker error:', err);
+      // Fallback to regular layout
+      this.applyForceLayout();
+    };
+  },
+
+  runWorkerLayout() {
+    if (!this.worker) this.setupWorkerLayout();
+
+    const nodes = this.cy.nodes().map(n => ({
+      id: n.id(),
+      x: n.position().x,
+      y: n.position().y,
+      w: n.width() || 30,
+      h: n.height() || 30
+    }));
+
+    const edges = this.cy.edges().map(e => ({
+      id: e.id(),
+      source: e.source().id(),
+      target: e.target().id()
+    }));
+
+    this.worker.postMessage({
+      type: 'init',
+      data: {
+        nodes,
+        edges,
+        config: {
+          nodeRepulsion: 8000,
+          idealEdgeLength: 100,
+          edgeElasticity: 100,
+          gravity: 0.25,
+          numIter: 250
+        }
+      }
+    });
   },
 
   showToast(message, type = 'info') {
