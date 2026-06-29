@@ -31,7 +31,7 @@ const GraphModule = {
     this.bindEvents();
     this.buildLegend();
     this.buildTypeFilters();
-    this.loadStats();
+    this.loadFromHash(); // <-- add this line
     await this.loadGraph();
   },
 
@@ -125,6 +125,7 @@ const GraphModule = {
     } finally {
       loading.style.display = 'none';
     }
+    this.saveToHash(); // <-- add this
   },
 
   renderGraph(data) {
@@ -402,6 +403,7 @@ const GraphModule = {
 
     panel.classList.remove('hidden');
     document.getElementById('expandBtn').disabled = false;
+    this.saveToHash(); // <-- add this
   },
 
   deselectNode() {
@@ -547,6 +549,40 @@ const GraphModule = {
       toast.style.animation = 'toast-in 0.3s ease reverse forwards';
       setTimeout(() => toast.remove(), 300);
     }, 3000);
+  },
+
+  saveToHash() {
+    const state = {
+      types: [...this.filters.types],
+      depth: this.filters.depth,
+      minWeight: this.filters.minWeight,
+      center: this.selectedNode,
+      zoom: this.cy ? this.cy.zoom() : 1
+    };
+    const hash = '#' + encodeURIComponent(JSON.stringify(state));
+    history.replaceState(null, '', hash);
+  },
+
+  loadFromHash() {
+    try {
+      const hash = window.location.hash.slice(1);
+      if (!hash) return;
+      const state = JSON.parse(decodeURIComponent(hash));
+      if (state.types) {
+        this.filters.types = new Set(state.types);
+        this.buildTypeFilters(); // rebuild checkboxes
+      }
+      if (state.depth) this.filters.depth = state.depth;
+      if (state.minWeight !== undefined) {
+        this.filters.minWeight = state.minWeight;
+        document.getElementById('weightSlider').value = state.minWeight;
+        document.getElementById('weightValue').textContent = state.minWeight;
+      }
+      if (state.center) this.selectedNode = state.center;
+      if (state.zoom && this.cy) this.cy.zoom(state.zoom);
+    } catch (e) {
+      // Invalid hash, ignore
+    }
   }
 };
 
