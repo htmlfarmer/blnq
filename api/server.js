@@ -7,20 +7,23 @@ const GitHubStrategy = require('passport-github2').Strategy;
 const FacebookStrategy = require('passport-facebook').Strategy;
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
+const path = require('path');
+const fs = require('fs');
 const { Pool } = require('pg');
 const quickUploadRouter = require('./routes/quick-upload');
 const userSpaceRouter = require('./routes/user-space');
+const graphRouter = require('./routes/graph');
 
 const app = express();
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.PORT || 3099;
 const HOST = process.env.HOST || '0.0.0.0';
 
 const pool = new Pool({
   host: process.env.PG_HOST || 'localhost',
-  port: process.env.PG_PORT || 5433,
-  database: process.env.PG_DATABASE || 'blnq',
-  user: process.env.PG_USER || 'jobrant',
-  password: process.env.PG_PASSWORD || 'jobrant_dev_password'
+  port: process.env.PG_PORT || 5432,
+  database: process.env.PG_DATABASE || 'postgres',
+  user: process.env.PG_USER || 'postgres',
+  password: process.env.PG_PASSWORD || 'postgres'
 });
 
 async function query(text, params) {
@@ -67,6 +70,120 @@ async function initDb() {
     await query(`CREATE INDEX IF NOT EXISTS idx_user_files_user ON user_files(user_id)`);
     await query(`CREATE INDEX IF NOT EXISTS idx_user_files_public ON user_files(is_public)`);
   } catch (e) { /* ignore */ }
+
+  // Submissions table
+  await query(`
+    CREATE TABLE IF NOT EXISTS submissions (
+      id VARCHAR(100) PRIMARY KEY,
+      user_id VARCHAR(100) NOT NULL,
+      user_name VARCHAR(100),
+      user_avatar TEXT,
+      name VARCHAR(255) NOT NULL,
+      url VARCHAR(500) NOT NULL,
+      tagline VARCHAR(255),
+      category VARCHAR(100),
+      description TEXT,
+      status VARCHAR(50) DEFAULT 'pending',
+      upvotes INT DEFAULT 0,
+      downvotes INT DEFAULT 0,
+      created_at TIMESTAMP DEFAULT NOW()
+    )
+  `);
+
+  // Votes table
+  await query(`
+    CREATE TABLE IF NOT EXISTS votes (
+      user_id VARCHAR(100) NOT NULL,
+      submission_id VARCHAR(100) NOT NULL,
+      type VARCHAR(10) NOT NULL,
+      created_at TIMESTAMP DEFAULT NOW(),
+      PRIMARY KEY (user_id, submission_id)
+    )
+  `);
+
+  // Edits table
+  await query(`
+    CREATE TABLE IF NOT EXISTS edits (
+      id VARCHAR(100) PRIMARY KEY,
+      tool_id VARCHAR(100) NOT NULL,
+      user_id VARCHAR(100) NOT NULL,
+      user_name VARCHAR(100),
+      changes TEXT,
+      previous_values TEXT,
+      new_values TEXT,
+      reason TEXT,
+      status VARCHAR(50) DEFAULT 'pending',
+      created_at TIMESTAMP DEFAULT NOW()
+    )
+  `);
+
+  // Edit history table
+  await query(`
+    CREATE TABLE IF NOT EXISTS edit_history (
+      id VARCHAR(100) PRIMARY KEY,
+      tool_id VARCHAR(100) NOT NULL,
+      edit_id VARCHAR(100),
+      user_id VARCHAR(100) NOT NULL,
+      user_name VARCHAR(100),
+      action VARCHAR(50) NOT NULL,
+      changes TEXT,
+      previous_values TEXT,
+      new_values TEXT,
+      approved_by VARCHAR(100),
+      approved_by_name VARCHAR(100),
+      rejected_by VARCHAR(100),
+      rejected_by_name VARCHAR(100),
+      rolled_back_to VARCHAR(100),
+      note TEXT,
+      timestamp TIMESTAMP DEFAULT NOW()
+    )
+  `);
+
+  // Quick uploads table (IP-based anonymous uploads)
+  await query(`
+    CREATE TABLE IF NOT EXISTS quick_uploads (
+      id VARCHAR(100) PRIMARY KEY,
+      ip_address VARCHAR(100) NOT NULL,
+      filename VARCHAR(255) NOT NULL,
+      original_name VARCHAR(255) NOT NULL,
+      file_size INT NOT NULL,
+      created_at TIMESTAMP DEFAULT NOW(),
+      expires_at TIMESTAMP NOT NULL
+    )
+  `);
+
+  // User quota tracking
+  try {
+    await query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS quota_used_bytes BIGINT DEFAULT 0`);
+  } catch (e) { /* ignore if already exists */ }
+
+  // Study posts/comments table
+  await query(`
+    CREATE TABLE IF NOT EXISTS study_posts (
+      id VARCHAR(100) PRIMARY KEY,
+      study_key VARCHAR(255) NOT NULL,
+      parent_id VARCHAR(100),
+      author VARCHAR(100),
+      content TEXT NOT NULL,
+      created_at TIMESTAMP DEFAULT NOW()
+    )
+  `);
+  try {
+    await query(`CREATE INDEX IF NOT EXISTS idx_study_posts_key ON study_posts(study_key)`);
+    await query(`CREATE INDEX IF NOT EXISTS idx_study_posts_parent ON study_posts(parent_id)`);
+  } catch (e) { /* ignore */ }
+
+  // Study votes table
+  await query(`
+    CREATE TABLE IF NOT EXISTS study_votes (
+      post_id VARCHAR(100) NOT NULL,
+      ip VARCHAR(100) NOT NULL,
+      type VARCHAR(10) NOT NULL,
+      created_at TIMESTAMP DEFAULT NOW(),
+      PRIMARY KEY (post_id, ip)
+    )
+  `);
+
   console.log('Database initialized');
 }
 
@@ -91,6 +208,7 @@ app.use('/api', (req, res, next) => {
 });
 
 app.use('/api/space', userSpaceRouter);
+app.use('/api/graph', graphRouter);
 
 passport.serializeUser((user, done) => done(null, user.id));
 passport.deserializeUser(async (id, done) => {
@@ -750,7 +868,7 @@ app.post('/api/minimax/study', async (req, res) => {
   }
 
   try {
-    const truncated = content.slice(0, 40000);
+    const truncated = String(content).slice(0, 500000);
     const response = await fetch(`${MINIMAX_API_URL}?GroupId=${process.env.MINIMAX_GROUP_ID}`, {
       method: 'POST',
       headers: {
@@ -783,6 +901,277 @@ app.post('/api/minimax/study', async (req, res) => {
 app.use('/api/quick', quickUploadRouter);
 
 app.use('/uploads', express.static(process.env.UPLOAD_DIR || '/var/www/vhosts/blnq.org/public_html/uploads'));
+
+// Streaming AI study endpoint - streams from local Ollama and saves to file
+app.post('/api/study/stream', async (req, res) => {
+  const { content, filename, username, originalFilename } = req.body;
+
+  if (!content || !filename) {
+    return res.status(400).json({ error: 'content and filename required' });
+  }
+
+  const AI_URL = process.env.AI_STUDY_URL || 'http://192.168.1.33:8080';
+  const AI_MODEL = process.env.AI_STUDY_MODEL || 'gemma4:e2b';
+  const SPACE_DIR = process.env.SPACE_DIR || '/var/www/vhosts/blnq.org/public_html/space';
+
+  const truncated = String(content).slice(0, 40000);
+  const prompt = `You are an AI study assistant. Analyze the following document called "${filename}" and provide:\n1. A brief summary (2-3 sentences)\n2. Key points (bulleted list)\n3. Any concerns, errors, or suggestions\n\nDocument:\n${truncated}`;
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+
+  let fullResponse = '';
+  const analysisId = crypto.randomBytes(8).toString('hex');
+  const timestamp = new Date().toISOString();
+  const safeName = (filename || 'study').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const studyDir = path.join(SPACE_DIR, username || 'anonymous', 'studies');
+
+  res.write(`data: ${JSON.stringify({ analysisId, started: true })}\n\n`);
+
+  try {
+    const aiRes = await fetch(`${AI_URL}/api/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: AI_MODEL,
+        prompt,
+        stream: true,
+        options: { temperature: 0.7 }
+      })
+    });
+
+    if (!aiRes.ok) {
+      res.write(`data: ${JSON.stringify({ error: 'AI request failed' })}\n\n`);
+      res.end();
+      return;
+    }
+
+    const reader = aiRes.body.getReader();
+    const decoder = new TextDecoder();
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      const chunk = decoder.decode(value, { stream: true });
+      const lines = chunk.split('\n').filter(l => l.trim());
+
+      for (const line of lines) {
+        try {
+          const parsed = JSON.parse(line);
+          if (parsed.response) {
+            fullResponse += parsed.response;
+            res.write(`data: ${JSON.stringify({ text: parsed.response })}\n\n`);
+          }
+          if (parsed.done) {
+            // Save each analysis with unique filename
+            try {
+              if (!fs.existsSync(studyDir)) {
+                fs.mkdirSync(studyDir, { recursive: true });
+              }
+              const analysisFilename = `${safeName}_${analysisId}.md`;
+              const studyFile = path.join(studyDir, analysisFilename);
+              const displayFilename = originalFilename || filename;
+              const studyContent = `# AI Study: ${displayFilename}\n\n**Analysis ID:** ${analysisId}\n**Date:** ${new Date(timestamp).toLocaleString()}\n**Model:** ${AI_MODEL}\n\n---\n\n## Analysis\n\n${fullResponse}\n\n---\n*Generated by BLNQ.ORG AI Study*\n`;
+              fs.writeFileSync(studyFile, studyContent);
+
+              // Update manifest
+              const manifestPath = path.join(studyDir, `${safeName}_manifest.json`);
+              let manifest = [];
+              try {
+                if (fs.existsSync(manifestPath)) {
+                  manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+                }
+              } catch { /* new manifest */ }
+              manifest.unshift({
+                id: analysisId,
+                filename: analysisFilename,
+                originalFilename: displayFilename,
+                timestamp,
+                model: AI_MODEL,
+                contentLength: fullResponse.length
+              });
+              // Keep last 50 analyses
+              manifest = manifest.slice(0, 50);
+              fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+
+              const savedPath = `/space/${username || 'anonymous'}/studies/${analysisFilename}`;
+              res.write(`data: ${JSON.stringify({ done: true, analysisId, saved: savedPath, timestamp })}\n\n`);
+            } catch (saveErr) {
+              console.error('Failed to save study:', saveErr);
+              res.write(`data: ${JSON.stringify({ done: true, analysisId, saved: false, saveError: saveErr.message })}\n\n`);
+            }
+          }
+        } catch { /* skip non-JSON lines */ }
+      }
+    }
+
+    res.end();
+  } catch (err) {
+    console.error('Study stream error:', err);
+    res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`);
+    res.end();
+  }
+});
+
+// List past analyses for a file
+app.get('/api/study/:username/:filename/analyses', async (req, res) => {
+  const { username, filename } = req.params;
+  const SPACE_DIR = process.env.SPACE_DIR || '/var/www/vhosts/blnq.org/public_html/space';
+  const safeName = (filename || 'study').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const manifestPath = path.join(SPACE_DIR, username, 'studies', `${safeName}_manifest.json`);
+
+  try {
+    if (!fs.existsSync(manifestPath)) {
+      return res.json({ analyses: [] });
+    }
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+    res.json({ analyses: manifest });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load analysis history' });
+  }
+});
+
+// Get a specific analysis file
+app.get('/api/study/:username/:filename/analyses/:analysisId', async (req, res) => {
+  const { username, filename, analysisId } = req.params;
+  const SPACE_DIR = process.env.SPACE_DIR || '/var/www/vhosts/blnq.org/public_html/space';
+  const safeName = (filename || 'study').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const analysisFile = path.join(SPACE_DIR, username, 'studies', `${safeName}_${analysisId}.md`);
+
+  if (!fs.existsSync(analysisFile)) {
+    return res.status(404).json({ error: 'Analysis not found' });
+  }
+
+  const content = fs.readFileSync(analysisFile, 'utf-8');
+  res.json({ content, analysisId });
+});
+
+// Study posts/comments for collaborative AI workspaces
+app.post('/api/study/:username/:filename/posts', async (req, res) => {
+  const { username, filename } = req.params;
+  const { content, parent_id, author_name } = req.body;
+
+  if (!content || !content.trim()) {
+    return res.status(400).json({ error: 'Content required' });
+  }
+
+  const id = `sp_${crypto.randomBytes(8).toString('hex')}`;
+  const author = author_name?.trim() || req.ip || 'Anonymous';
+  const study_key = `${username}/${filename}`;
+
+  try {
+    await query(
+      `INSERT INTO study_posts (id, study_key, parent_id, author, content, created_at)
+       VALUES ($1, $2, $3, $4, $5, NOW())`,
+      [id, study_key, parent_id || null, author, content.trim()]
+    );
+    const result = await query('SELECT * FROM study_posts WHERE id = $1', [id]);
+    res.status(201).json(result.rows[0]);
+  } catch (err) {
+    console.error('Post error:', err);
+    res.status(500).json({ error: 'Failed to create post' });
+  }
+});
+
+app.get('/api/study/:username/:filename/posts', async (req, res) => {
+  const { username, filename } = req.params;
+  const study_key = `${username}/${filename}`;
+
+  try {
+    const posts = await query(
+      `SELECT p.*,
+        COALESCE(v.type, NULL) as user_vote,
+        (SELECT COUNT(*) FROM study_votes WHERE post_id = p.id AND type = 'up') as upvotes,
+        (SELECT COUNT(*) FROM study_votes WHERE post_id = p.id AND type = 'flag') as flags
+       FROM study_posts p
+       LEFT JOIN study_votes v ON v.post_id = p.id AND v.ip = $3
+       WHERE p.study_key = $1 AND p.parent_id IS NULL
+       ORDER BY p.created_at DESC`,
+      [study_key, req.query.sort || 'newest', req.ip || 'anon']
+    );
+
+    // Also get comments for each post
+    const comments = await query(
+      `SELECT p.*,
+        COALESCE(v.type, NULL) as user_vote,
+        (SELECT COUNT(*) FROM study_votes WHERE post_id = p.id AND type = 'up') as upvotes,
+        (SELECT COUNT(*) FROM study_votes WHERE post_id = p.id AND type = 'flag') as flags
+       FROM study_posts p
+       LEFT JOIN study_votes v ON v.post_id = p.id AND v.ip = $2
+       WHERE p.study_key = $1 AND p.parent_id IS NOT NULL
+       ORDER BY p.created_at ASC`,
+      [study_key, req.ip || 'anon']
+    );
+
+    // Build threaded structure
+    const commentMap = {};
+    const threaded = [];
+    for (const c of comments.rows) {
+      c.replies = [];
+      commentMap[c.id] = c;
+    }
+    for (const c of comments.rows) {
+      if (c.parent_id && commentMap[c.parent_id]) {
+        commentMap[c.parent_id].replies.push(c);
+      }
+    }
+
+    for (const p of posts.rows) {
+      p.replies = [];
+      p.replies = comments.rows.filter(c => c.parent_id === p.id);
+    }
+
+    res.json({ posts: posts.rows });
+  } catch (err) {
+    console.error('Get posts error:', err);
+    res.status(500).json({ error: 'Failed to get posts' });
+  }
+});
+
+app.post('/api/study/:username/:filename/posts/:postId/vote', async (req, res) => {
+  const { postId } = req.params;
+  const { type } = req.body; // 'up', 'flag', or null to remove vote
+  const ip = req.ip || 'anon';
+
+  try {
+    if (!type) {
+      // Remove vote
+      await query('DELETE FROM study_votes WHERE post_id = $1 AND ip = $2', [postId, ip]);
+    } else {
+      // Upsert vote
+      await query(
+        `INSERT INTO study_votes (post_id, ip, type) VALUES ($1, $2, $3)
+         ON CONFLICT (post_id, ip) DO UPDATE SET type = $3`,
+        [postId, ip, type]
+      );
+    }
+
+    // Get updated counts
+    const result = await query(
+      `SELECT
+        (SELECT COUNT(*) FROM study_votes WHERE post_id = $1 AND type = 'up') as upvotes,
+        (SELECT COUNT(*) FROM study_votes WHERE post_id = $1 AND type = 'flag') as flags`,
+      [postId]
+    );
+
+    res.json({ upvotes: parseInt(result.rows[0].upvotes), flags: parseInt(result.rows[0].flags), user_vote: type || null });
+  } catch (err) {
+    console.error('Vote error:', err);
+    res.status(500).json({ error: 'Failed to vote' });
+  }
+});
+
+app.get('/api/study/:username/:filename', async (req, res) => {
+  const { username, filename } = req.params;
+  const study_key = `${username}/${filename}`;
+  const postsResult = await query(
+    `SELECT COUNT(*) FROM study_posts WHERE study_key = $1`,
+    [study_key]
+  );
+  res.json({ study_key, post_count: parseInt(postsResult.rows[0].count) });
+});
 
 app.listen(PORT, HOST, () => {
   console.log(`BLNQ API running on ${HOST}:${PORT}`);
