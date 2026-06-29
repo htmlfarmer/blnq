@@ -291,14 +291,74 @@ const GraphModule = {
     const nodes = this.cy.nodes();
     if (nodes.length === 0) return;
 
-    // Simple concentric layout as tree proxy
-    this.cy.layout({
-      name: 'concentric',
-      concentric: n => n.degree(),
-      levelWidth: 2,
-      minNodeSpacing: 50,
-      animate: true
-    }).run();
+    // Build adjacency list from edges
+    const adj = {};
+    nodes.forEach(n => adj[n.id()] = []);
+    this.cy.edges().forEach(e => {
+      const src = e.source().id();
+      const tgt = e.target().id();
+      if (adj[src]) adj[src].push(tgt);
+      if (adj[tgt]) adj[tgt].push(src);
+    });
+
+    // Find root: node with most connections or just pick first high-degree node
+    let rootId = nodes[0].id();
+    let maxDegree = 0;
+    nodes.forEach(n => {
+      const d = n.degree();
+      if (d > maxDegree) {
+        maxDegree = d;
+        rootId = n.id();
+      }
+    });
+
+    // BFS to build tree structure and find levels
+    const levels = {};
+    const parent = {};
+    const queue = [rootId];
+    levels[rootId] = 0;
+    parent[rootId] = null;
+
+    while (queue.length > 0) {
+      const curr = queue.shift();
+      const level = levels[curr] + 1;
+      const neighbors = adj[curr] || [];
+      for (const nbr of neighbors) {
+        if (levels[nbr] === undefined) {
+          levels[nbr] = level;
+          parent[nbr] = curr;
+          queue.push(nbr);
+        }
+      }
+    }
+
+    // Group nodes by level
+    const byLevel = {};
+    Object.entries(levels).forEach(([id, lvl]) => {
+      if (!byLevel[lvl]) byLevel[lvl] = [];
+      byLevel[lvl].push(id);
+    });
+
+    // Assign positions: each level gets a row, nodes spread horizontally
+    const levelHeight = 120;
+    const centerX = this.cy.width() / 2;
+
+    Object.entries(byLevel).forEach(([lvl, ids]) => {
+      const y = parseInt(lvl) * levelHeight + 100;
+      const totalWidth = ids.length * 120;
+      ids.forEach((id, i) => {
+        const node = this.cy.getElementById(id);
+        const x = centerX - totalWidth / 2 + i * 120 + 60;
+        node.position({ x, y });
+      });
+    });
+
+    // Draw edges as straight lines between parent-child
+    this.cy.edges().style({
+      'curve-style': 'straight'
+    });
+
+    this.cy.fit();
   },
 
   applyTimelineLayout(graphNodes) {
