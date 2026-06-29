@@ -102,6 +102,7 @@ window.GraphIntegration = {
 
   // Inject entity nodes into an existing Cytoscape instance
   injectIntoCytoscape(cy, nodes, edges) {
+    if (!cy) return;
     // Remove ghost placeholder nodes at the file boundary
     cy.nodes('[isGhost]').remove();
 
@@ -132,6 +133,7 @@ window.GraphIntegration = {
 
   // Find suggested connections between a new entity node and existing graph nodes
   findSuggestedConnections(cy, entityNode) {
+    if (!cy || !entityNode) return [];
     const entityLabel = entityNode.data('label') || '';
     const entityWords = entityLabel.toLowerCase().split(/\s+/);
     const suggestions = [];

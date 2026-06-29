@@ -504,7 +504,7 @@ async function getGraphRelationEdges() {
 }
 
 // Save study entities (AI-extracted entities from a file study)
-async saveStudyEntities({ fileId, fileName, username, entities }) {
+async function saveStudyEntities({ fileId, fileName, username, entities }) {
   const results = await Promise.all(
     entities.map(async (entity) => {
       const nodeId = `ai_entity:${entity.type}:${entity.label}`;
@@ -524,7 +524,7 @@ async saveStudyEntities({ fileId, fileName, username, entities }) {
 }
 
 // Get study entities for a user
-async getStudyEntities(username) {
+async function getStudyEntities(username) {
   const result = await pool.query(`
     SELECT DISTINCT ON (target_id)
       target_id as id,
@@ -535,7 +535,7 @@ async getStudyEntities(username) {
     FROM graph_relations gr
     WHERE relationship_type = 'ai_extracted_from'
       AND created_by = 'ai'
-    ORDER BY target_id, created_at DESC
+    ORDER BY target_id, gr.created_at DESC
   `);
 
   // Group by file
@@ -947,5 +947,7 @@ module.exports = {
   getAllEdgesRaw,
   getGraphStats,
   addGraphRelation,
-  getGraphRelationEdges
+  getGraphRelationEdges,
+  saveStudyEntities,
+  getStudyEntities
 };
