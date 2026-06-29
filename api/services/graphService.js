@@ -26,7 +26,8 @@ const ENTITY_TYPES = {
   VOTE: 'vote',
   COMMENT: 'comment',
   CATEGORY: 'category',
-  TAG: 'tag'
+  TAG: 'tag',
+  AI_ENTITY: 'ai_entity'
 };
 
 // Relationship types
@@ -48,7 +49,8 @@ const RELATIONSHIP_TYPES = {
   UPVOTED: 'upvoted',
   DOWNVOTED: 'downvoted',
   REFERENCES: 'references',
-  RELATED_TO: 'related_to'
+  RELATED_TO: 'related_to',
+  SUGGESTS_CONNECTION: 'suggests_connection'
 };
 
 // Node colors for visualization
@@ -63,7 +65,8 @@ const NODE_COLORS = {
   vote: '#ec4899',      // pink
   comment: '#8b5cf6',   // violet
   category: '#64748b',  // slate
-  tag: '#475569'        // dark slate
+  tag: '#475569',       // dark slate
+  ai_entity: '#a855f7'  // purple
 };
 
 /**
@@ -500,6 +503,56 @@ async function getGraphRelationEdges() {
   }));
 }
 
+// Save study entities (AI-extracted entities from a file study)
+async saveStudyEntities({ fileId, fileName, username, entities }) {
+  const results = await Promise.all(
+    entities.map(async (entity) => {
+      const nodeId = `ai_entity:${entity.type}:${entity.label}`;
+      const edgeId = `edge_${fileId}_${nodeId}`;
+
+      // Upsert the entity node
+      await pool.query(`
+        INSERT INTO graph_relations (id, source_id, target_id, relationship_type, created_by)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (source_id, target_id, relationship_type) DO NOTHING
+      `, [edgeId, fileId, nodeId, 'ai_extracted_from', 'ai']);
+
+      return { id: nodeId, type: entity.type, label: entity.label, weight: entity.weight };
+    })
+  );
+  return results;
+}
+
+// Get study entities for a user
+async getStudyEntities(username) {
+  const result = await pool.query(`
+    SELECT DISTINCT ON (target_id)
+      target_id as id,
+      source_id as file_id,
+      gr.created_at as studied_at,
+      split_part(target_id, ':', 2) as entity_type,
+      split_part(target_id, ':', 3) as label
+    FROM graph_relations gr
+    WHERE relationship_type = 'ai_extracted_from'
+      AND created_by = 'ai'
+    ORDER BY target_id, created_at DESC
+  `);
+
+  // Group by file
+  const byFile = {};
+  for (const row of result.rows) {
+    if (!byFile[row.file_id]) {
+      byFile[row.file_id] = { fileId: row.file_id, entities: [], studiedAt: row.studied_at };
+    }
+    byFile[row.file_id].entities.push({
+      type: row.entity_type,
+      label: row.label,
+      id: row.id
+    });
+  }
+  return Object.values(byFile);
+}
+
 // Get graph stats
 async function getGraphStats() {
   const [users, submissions, files, votes, edits, posts] = await Promise.all([
@@ -769,6 +822,36 @@ async function getGraph({ types, center, depth = 1, limit = 500, filter }) {
     ...aiStudyNodes,
     ...commentNodes
   ];
+
+  // Fetch ai_entity nodes from graph_relations
+  const entityTypes = types ? types.split(',').map(t => t.trim()) : null;
+  if (!entityTypes || entityTypes.includes('ai_entity')) {
+    const aiEntityRows = await pool.query(`
+      SELECT DISTINCT ON (target_id)
+        target_id as id,
+        split_part(target_id, ':', 2) as entity_type,
+        split_part(target_id, ':', 3) as label,
+        0 as weight,
+        NOW() as created_at
+      FROM graph_relations
+      WHERE relationship_type = 'ai_extracted_from'
+        AND created_by = 'ai'
+    `);
+
+    for (const row of aiEntityRows.rows) {
+      const typeColor = ENTITY_TYPES[row.entity_type]?.color || '#64748b';
+      allNodes.push({
+        id: row.id,
+        type: 'ai_entity',
+        label: row.label,
+        entityType: row.entity_type,
+        subtitle: row.entity_type,
+        color: typeColor,
+        weight: 0,
+        metadata: { entityType: row.entity_type, source: 'ai_extraction' }
+      });
+    }
+  }
 
   // Filter by types if specified
   if (types && types.length > 0) {
