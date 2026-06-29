@@ -3,6 +3,10 @@ const GraphModule = {
   cy: null,
   currentView: 'force',
   selectedNode: null,
+  keyNav: {
+    currentIndex: -1,
+    currentNodes: []
+  },
   filters: {
     types: new Set(['user', 'submission', 'file', 'ai_study', 'comment', 'category']),
     minWeight: 0,
@@ -300,6 +304,57 @@ const GraphModule = {
       document.getElementById('weightValue').textContent = weightSlider.value;
     });
     weightSlider.addEventListener('change', () => this.loadGraph());
+
+    // Keyboard navigation
+    document.addEventListener('keydown', evt => {
+      if (!this.cy) return;
+
+      // Escape → deselect
+      if (evt.key === 'Escape') {
+        this.deselectNode();
+        this.keyNav.currentIndex = -1;
+        this.keyNav.currentNodes = [];
+        return;
+      }
+
+      // Only handle arrow navigation when graph has nodes
+      const visibleNodes = this.cy.nodes();
+      if (visibleNodes.length === 0) return;
+
+      if (evt.key === 'ArrowRight' || evt.key === 'ArrowDown') {
+        // Move to next connected node
+        evt.preventDefault();
+        if (this.keyNav.currentIndex === -1) {
+          this.keyNav.currentIndex = 0;
+          this.keyNav.currentNodes = visibleNodes;
+        } else {
+          this.keyNav.currentIndex = (this.keyNav.currentIndex + 1) % this.keyNav.currentNodes.length;
+        }
+        const nextNode = this.keyNav.currentNodes[this.keyNav.currentIndex];
+        if (nextNode) {
+          this.cy.nodes().unselect();
+          this.selectNode(nextNode);
+          this.cy.center(nextNode);
+        }
+      } else if (evt.key === 'ArrowLeft' || evt.key === 'ArrowUp') {
+        // Move to previous connected node
+        evt.preventDefault();
+        if (this.keyNav.currentIndex === -1) {
+          this.keyNav.currentIndex = this.keyNav.currentNodes.length - 1;
+          this.keyNav.currentNodes = visibleNodes;
+        } else {
+          this.keyNav.currentIndex = this.keyNav.currentIndex === 0
+            ? this.keyNav.currentNodes.length - 1
+            : this.keyNav.currentIndex - 1;
+        }
+        const prevNode = this.keyNav.currentNodes[this.keyNav.currentIndex];
+        if (prevNode) {
+          this.cy.nodes().unselect();
+          this.selectNode(prevNode);
+          this.cy.center(prevNode);
+        }
+      }
+    });
   },
 
   selectNode(node) {
