@@ -4,20 +4,21 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { Pool } = require('pg');
+const pdf = require('pdf-parse');
 
 const router = express.Router();
 
 // Single shared pool - created once at module level
 const pool = new Pool({
   host: process.env.PG_HOST || 'localhost',
-  port: process.env.PG_PORT || 5433,
-  database: process.env.PG_DATABASE || 'blnq',
-  user: process.env.PG_USER || 'jobrant',
-  password: process.env.PG_PASSWORD // No fallback - fail if missing
+  port: process.env.PG_PORT || 5432,
+  database: process.env.PG_DATABASE || 'postgres',
+  user: process.env.PG_USER || 'postgres',
+  password: process.env.PG_PASSWORD || 'postgres'
 });
 
 const SPACE_DIR = process.env.SPACE_DIR || '/var/www/vhosts/blnq.org/public_html/space';
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+const MAX_FILE_SIZE = 5 * 1024 * 1024 * 1024; // 5GB per file
 const ALLOWED_TYPES = ['text/plain', 'text/markdown', 'application/json', 'text/csv', 'application/xml', 'text/html', 'text/css', 'application/javascript', 'text/x-python'];
 
 const storage = multer.diskStorage({
@@ -64,6 +65,27 @@ function requireAuth(req, res, next) {
   next();
 }
 
+const MAX_USER_QUOTA = 1099511627776; // 1TB per user
+
+// GET /api/space/quota - Get user's quota usage
+router.get('/quota', requireAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT COALESCE(SUM(size_bytes), 0) as used FROM user_files WHERE user_id = $1',
+      [req.user.id]
+    );
+    const used = parseInt(result.rows[0].used);
+    res.json({
+      used,
+      limit: MAX_USER_QUOTA,
+      remaining: MAX_USER_QUOTA - used
+    });
+  } catch (err) {
+    console.error('Quota error:', err);
+    res.status(500).json({ error: 'Failed to get quota' });
+  }
+});
+
 // GET /api/space/files - List user's files
 router.get('/files', requireAuth, async (req, res) => {
   try {
@@ -83,6 +105,28 @@ router.post('/upload', requireAuth, upload.single('file'), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'No file provided' });
   }
+
+  // Check per-user quota
+  try {
+    const usedResult = await pool.query(
+      'SELECT COALESCE(SUM(size_bytes), 0) as used FROM user_files WHERE user_id = $1',
+      [req.user.id]
+    );
+    const used = parseInt(usedResult.rows[0].used) + req.file.size;
+    if (used > MAX_USER_QUOTA) {
+      fs.unlinkSync(req.file.path);
+      return res.status(413).json({
+        error: 'Quota exceeded',
+        used: used - req.file.size,
+        limit: MAX_USER_QUOTA,
+        file_size: req.file.size
+      });
+    }
+  } catch (err) {
+    console.error('Quota check error:', err);
+    // Continue anyway - don't block upload on quota check failure
+  }
+
   try {
     const id = `uf_${crypto.randomBytes(8).toString('hex')}`;
     const relativePath = `${req.user.username}/${req.file.filename}`;
@@ -157,24 +201,34 @@ router.get('/:username/:filename/study', async (req, res) => {
     }
 
     // Read file content
-    const content = fs.readFileSync(filePath, 'utf-8');
+    const fileBuffer = fs.readFileSync(filePath);
     const mimeType = result.rows[0].mime_type;
 
-    // For Phase 1, only study text files
-    const textTypes = ['text/plain', 'text/markdown', 'application/json', 'text/csv', 'application/xml', 'text/html', 'text/css', 'application/javascript'];
-    if (!textTypes.includes(mimeType)) {
-      return res.status(400).json({ error: 'Only text files can be studied currently. PDF support coming soon.' });
+    let content = '';
+    if (mimeType === 'application/pdf') {
+      // Convert PDF to text
+      const pdfData = await pdf(fileBuffer);
+      content = pdfData.text;
+    } else {
+      // For text-based files, read directly
+      const textTypes = ['text/plain', 'text/markdown', 'application/json', 'text/csv', 'application/xml', 'text/html', 'text/css', 'application/javascript', 'text/x-python'];
+      if (!textTypes.includes(mimeType)) {
+        return res.status(400).json({ error: 'File type not supported for AI study.' });
+      }
+      content = fileBuffer.toString('utf-8');
     }
 
-    // Return content for frontend to send to Minimax
+    // Return content for frontend to send to AI
     res.json({
-      content: content.slice(0, 50000), // Limit to 50k chars
+      content: content, // No truncation - send full content
+      id: result.rows[0].id,
       filename: filename,
+      mimeType: mimeType,
       analyzed_at: new Date().toISOString()
     });
   } catch (err) {
     console.error('Study error:', err);
-    res.status(500).json({ error: 'Failed to study file' });
+    res.status(500).json({ error: 'Failed to study file', detail: err.message });
   }
 });
 
