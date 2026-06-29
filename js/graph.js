@@ -362,30 +362,86 @@ const GraphModule = {
   },
 
   applyTimelineLayout(graphNodes) {
-    // Sort by createdAt and place on horizontal line
-    const sorted = [...graphNodes].sort((a, b) =>
-      new Date(a.createdAt) - new Date(b.createdAt)
-    );
+  // Sort by createdAt
+  const sorted = [...graphNodes].sort((a, b) =>
+    new Date(a.createdAt) - new Date(b.createdAt)
+  );
 
-    const minTime = sorted.length > 0 ? new Date(sorted[0].createdAt).getTime() : 0;
-    const maxTime = sorted.length > 0 ? new Date(sorted[sorted.length - 1].createdAt).getTime() : 1;
-    const range = maxTime - minTime || 1;
+  if (sorted.length === 0) return;
 
-    const nodeSpacing = 150;
-    const centerY = 0;
+  const minTime = new Date(sorted[0].createdAt).getTime();
+  const maxTime = new Date(sorted[sorted.length - 1].createdAt).getTime();
+  const range = maxTime - minTime || 1;
 
-    sorted.forEach((n, i) => {
-      const node = this.cy.getElementById(n.id);
-      if (node.length === 0) return;
+  // Build edit chain adjacency (for edits with same tool_id, chain them)
+  const chains = {};
+  this.cy.edges().forEach(e => {
+    const type = e.data('type');
+    if (type === 'edited' || type === 'approved' || type === 'rejected') {
+      const src = e.source().id();
+      const tgt = e.target().id();
+      // Group by some key to show chains
+      const key = src.split('_').slice(0, 2).join('_'); // rough grouping
+      if (!chains[key]) chains[key] = [];
+      chains[key].push({ src, tgt, type });
+    }
+  });
 
-      const time = new Date(n.createdAt).getTime();
-      const x = ((time - minTime) / range) * (sorted.length * nodeSpacing * 0.8);
-      const band = Math.floor(i / 30) * 120; // Stack vertically every 30 nodes
-      node.position({ x, y: centerY + band });
-    });
+  const nodeSpacing = 200;
+  const bandHeight = 100;
+  const lanes = 5;
 
-    this.cy.fit();
-  },
+  // Assign lanes to prevent overlap
+  const laneAssignments = {};
+  const laneEndTimes = new Array(lanes).fill(0);
+
+  sorted.forEach((n, i) => {
+    const node = this.cy.getElementById(n.id);
+    if (node.length === 0) return;
+
+    const time = new Date(n.createdAt).getTime();
+    const x = 100 + ((time - minTime) / range) * (sorted.length * nodeSpacing * 0.5);
+
+    // Find best lane (one with earliest end time that doesn't overlap)
+    let bestLane = 0;
+    let earliestEnd = laneEndTimes[0];
+    for (let l = 1; l < lanes; l++) {
+      if (laneEndTimes[l] < earliestEnd) {
+        earliestEnd = laneEndTimes[l];
+        bestLane = l;
+      }
+    }
+
+    // Check if this would overlap with previous node in same lane
+    const wouldOverlap = laneEndTimes[bestLane] > x - 80;
+    if (wouldOverlap && lanes > 1) {
+      // Try next available lane
+      for (let l = 0; l < lanes; l++) {
+        if (laneEndTimes[l] < x - 80) {
+          bestLane = l;
+          break;
+        }
+      }
+    }
+
+    const y = bestLane * bandHeight + 80;
+    laneAssignments[n.id] = bestLane;
+    laneEndTimes[bestLane] = x + 100;
+
+    node.position({ x, y });
+  });
+
+  // Style edges for timeline (horizontal for same-user chains)
+  this.cy.edges().style({
+    'curve-style': 'straight',
+    'line-style': 'dashed',
+    'opacity': 0.3,
+    'width': 1
+  });
+
+  // Add time axis labels (create SVG overlay if needed, or just fit)
+  this.cy.fit(50);
+},
 
   bindEvents() {
     // Node click → open detail panel
@@ -767,13 +823,17 @@ const GraphModule = {
   },
 
   applyForceLayout() {
+    if (this.currentView !== 'force') return;
     this.cy.layout({
       name: 'cose',
       animate: true,
-      animationDuration: 800,
+      animationDuration: 500,
+      animationEasing: 'ease-out-cubic',
       nodeRepulsion: 8000,
       idealEdgeLength: 100,
-      edgeElasticity: 100
+      edgeElasticity: 100,
+      fit: true,
+      padding: 50
     }).run();
   },
 
