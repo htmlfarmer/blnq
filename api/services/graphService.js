@@ -52,17 +52,17 @@ const RELATIONSHIP_TYPES = {
 
 // Node colors for visualization
 const NODE_COLORS = {
-  [ENTITY_TYPES.USER]: '#6366f1',      // Indigo
-  [ENTITY_TYPES.SUBMISSION]: '#22c55e', // Green
-  [ENTITY_TYPES.FILE]: '#f59e0b',       // Amber
-  [ENTITY_TYPES.AI_STUDY]: '#8b5cf6',    // Purple
-  [ENTITY_TYPES.QUESTION]: '#06b6d4',    // Cyan
-  [ENTITY_TYPES.ANSWER]: '#14b8a6',      // Teal
-  [ENTITY_TYPES.EDIT]: '#f97316',        // Orange
-  [ENTITY_TYPES.VOTE]: '#ec4899',        // Pink
-  [ENTITY_TYPES.COMMENT]: '#84cc16',     // Lime
-  [ENTITY_TYPES.CATEGORY]: '#64748b',    // Slate
-  [ENTITY_TYPES.TAG]: '#78716c'          // Stone
+  user: '#00ff88',      // green
+  submission: '#a855f7', // purple
+  file: '#00e5ff',      // cyan
+  ai_study: '#00b4d8',  // deep cyan
+  question: '#fbbf24',  // amber
+  answer: '#f97316',   // orange
+  edit: '#f43f5e',      // rose
+  vote: '#ec4899',      // pink
+  comment: '#8b5cf6',   // violet
+  category: '#64748b',  // slate
+  tag: '#475569'        // dark slate
 };
 
 // Helper: make node ID
@@ -415,13 +415,39 @@ async function getGraphStats() {
     pool.query('SELECT COUNT(*) as count FROM study_posts')
   ]);
 
+  // Count AI studies from filesystem
+  let aiStudyCount = 0;
+  try {
+    const studyDir = path.join(SPACE_DIR);
+    if (fs.existsSync(studyDir)) {
+      const usernames = fs.readdirSync(studyDir);
+      for (const username of usernames) {
+        const userStudyDir = path.join(studyDir, username, 'studies');
+        if (fs.existsSync(userStudyDir)) {
+          aiStudyCount += fs.readdirSync(userStudyDir).filter(f => f.endsWith('.md') && !f.includes('_manifest')).length;
+        }
+      }
+    }
+  } catch (e) { /* ignore */ }
+
+  // Count categories from submissions
+  const categories = await pool.query(
+    'SELECT COUNT(DISTINCT category) as count FROM submissions WHERE category IS NOT NULL AND category != \'\''
+  );
+
   return {
     users: parseInt(users.rows[0].count, 10),
     submissions: parseInt(submissions.rows[0].count, 10),
     files: parseInt(files.rows[0].count, 10),
     votes: parseInt(votes.rows[0].count, 10),
     edits: parseInt(edits.rows[0].count, 10),
-    posts: parseInt(posts.rows[0].count, 10)
+    posts: parseInt(posts.rows[0].count, 10),
+    ai_study: aiStudyCount,
+    question: 0,
+    answer: 0,
+    comment: parseInt(posts.rows[0].count, 10),
+    category: parseInt(categories.rows[0].count, 10),
+    tag: 0
   };
 }
 
