@@ -1,0 +1,671 @@
+const { Pool } = require('pg');
+const fs = require('fs');
+const path = require('path');
+
+const SPACE_DIR = '/var/www/vhosts/blnq.org/public_html/space';
+
+// Pool configuration (note: fixed port typo from '5432' to 5432)
+const pool = new Pool({
+  host: process.env.PG_HOST || 'localhost',
+  port: process.env.PG_PORT || 5432,
+  database: process.env.PG_DATABASE || 'postgres',
+  user: process.env.PG_USER || 'postgres',
+  password: process.env.PG_PASSWORD || 'postgres'
+});
+
+// Entity types
+const ENTITY_TYPES = {
+  USER: 'user',
+  SUBMISSION: 'submission',
+  FILE: 'file',
+  AI_STUDY: 'ai_study',
+  QUESTION: 'question',
+  ANSWER: 'answer',
+  EDIT: 'edit',
+  VOTE: 'vote',
+  COMMENT: 'comment',
+  CATEGORY: 'category',
+  TAG: 'tag'
+};
+
+// Relationship types
+const RELATIONSHIP_TYPES = {
+  SUBMITTED: 'submitted_by',
+  UPLOADED: 'uploaded',
+  STUDIED: 'studied',
+  ASKED: 'asked',
+  ANSWERED: 'answered',
+  EDITED: 'edited',
+  VOTED: 'voted',
+  COMMENTED: 'commented',
+  APPROVED: 'approved',
+  REJECTED: 'rejected',
+  SAME_CATEGORY: 'same_category',
+  SAME_USER: 'same_user',
+  CHILD_OF: 'child_of',
+  PARENT_OF: 'parent_of',
+  UPVOTED: 'upvoted',
+  DOWNVOTED: 'downvoted',
+  REFERENCES: 'references',
+  RELATED_TO: 'related_to'
+};
+
+// Node colors for visualization
+const NODE_COLORS = {
+  [ENTITY_TYPES.USER]: '#6366f1',      // Indigo
+  [ENTITY_TYPES.SUBMISSION]: '#22c55e', // Green
+  [ENTITY_TYPES.FILE]: '#f59e0b',       // Amber
+  [ENTITY_TYPES.AI_STUDY]: '#8b5cf6',    // Purple
+  [ENTITY_TYPES.QUESTION]: '#06b6d4',    // Cyan
+  [ENTITY_TYPES.ANSWER]: '#14b8a6',      // Teal
+  [ENTITY_TYPES.EDIT]: '#f97316',        // Orange
+  [ENTITY_TYPES.VOTE]: '#ec4899',        // Pink
+  [ENTITY_TYPES.COMMENT]: '#84cc16',     // Lime
+  [ENTITY_TYPES.CATEGORY]: '#64748b',    // Slate
+  [ENTITY_TYPES.TAG]: '#78716c'          // Stone
+};
+
+// Helper: make node ID
+function makeNodeId(type, id) {
+  return `${type}_${id}`;
+}
+
+// Helper: make edge ID
+function makeEdgeId(source, target, type) {
+  return `${source}|${target}|${type}`;
+}
+
+// Format bytes to human readable string
+function formatBytes(bytes) {
+  if (bytes === 0) return '0 Bytes';
+  const k = 1024;
+  const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+}
+
+// Get user nodes
+async function getUserNodes(limit = 500) {
+  const result = await pool.query(
+    'SELECT id, provider, email, name, avatar, created_at FROM users ORDER BY created_at DESC LIMIT $1',
+    [limit]
+  );
+  return result.rows.map(u => ({
+    id: makeNodeId(ENTITY_TYPES.USER, u.id),
+    type: ENTITY_TYPES.USER,
+    label: u.name || u.id,
+    subtitle: u.provider,
+    metadata: {
+      avatar: u.avatar,
+      provider: u.provider,
+      email: u.email
+    },
+    createdAt: u.created_at,
+    updatedAt: u.created_at
+  }));
+}
+
+// Get user edges (relationships from users to other entities)
+async function getUserEdges() {
+  const edges = [];
+
+  // submitted_by: users -> submissions
+  const submissions = await pool.query(
+    'SELECT id, user_id FROM submissions WHERE user_id IS NOT NULL'
+  );
+  for (const s of submissions.rows) {
+    if (s.user_id) {
+      edges.push({
+        id: makeEdgeId(makeNodeId(ENTITY_TYPES.USER, s.user_id), makeNodeId(ENTITY_TYPES.SUBMISSION, s.id), RELATIONSHIP_TYPES.SUBMITTED),
+        source: makeNodeId(ENTITY_TYPES.USER, s.user_id),
+        target: makeNodeId(ENTITY_TYPES.SUBMISSION, s.id),
+        type: RELATIONSHIP_TYPES.SUBMITTED,
+        weight: 1
+      });
+    }
+  }
+
+  // uploaded: users -> files
+  const files = await pool.query(
+    'SELECT id, user_id FROM user_files WHERE user_id IS NOT NULL'
+  );
+  for (const f of files.rows) {
+    if (f.user_id) {
+      edges.push({
+        id: makeEdgeId(makeNodeId(ENTITY_TYPES.USER, f.user_id), makeNodeId(ENTITY_TYPES.FILE, f.id), RELATIONSHIP_TYPES.UPLOADED),
+        source: makeNodeId(ENTITY_TYPES.USER, f.user_id),
+        target: makeNodeId(ENTITY_TYPES.FILE, f.id),
+        type: RELATIONSHIP_TYPES.UPLOADED,
+        weight: 1
+      });
+    }
+  }
+
+  // edited: users -> edits
+  const edits = await pool.query(
+    'SELECT id, user_id FROM edits WHERE user_id IS NOT NULL'
+  );
+  for (const e of edits.rows) {
+    if (e.user_id) {
+      edges.push({
+        id: makeEdgeId(makeNodeId(ENTITY_TYPES.USER, e.user_id), makeNodeId(ENTITY_TYPES.EDIT, e.id), RELATIONSHIP_TYPES.EDITED),
+        source: makeNodeId(ENTITY_TYPES.USER, e.user_id),
+        target: makeNodeId(ENTITY_TYPES.EDIT, e.id),
+        type: RELATIONSHIP_TYPES.EDITED,
+        weight: 1
+      });
+    }
+  }
+
+  // approved/rejected: users -> submissions (via edit status)
+  const approvedEdits = await pool.query(
+    "SELECT id, tool_id, user_id, status FROM edits WHERE status IN ('approved', 'rejected') AND tool_id IS NOT NULL"
+  );
+  for (const e of approvedEdits.rows) {
+    if (e.user_id && e.tool_id && e.status) {
+      const relType = e.status === 'approved' ? RELATIONSHIP_TYPES.APPROVED : RELATIONSHIP_TYPES.REJECTED;
+      edges.push({
+        id: makeEdgeId(makeNodeId(ENTITY_TYPES.USER, e.user_id), makeNodeId(ENTITY_TYPES.SUBMISSION, e.tool_id), relType),
+        source: makeNodeId(ENTITY_TYPES.USER, e.user_id),
+        target: makeNodeId(ENTITY_TYPES.SUBMISSION, e.tool_id),
+        type: relType,
+        weight: 1
+      });
+    }
+  }
+
+  // upvoted/downvoted: users -> submissions (via votes)
+  const votes = await pool.query(
+    'SELECT user_id, submission_id, type FROM votes'
+  );
+  for (const v of votes.rows) {
+    if (v.user_id && v.submission_id) {
+      const relType = v.type === 'up' ? RELATIONSHIP_TYPES.UPVOTED : RELATIONSHIP_TYPES.DOWNVOTED;
+      edges.push({
+        id: makeEdgeId(makeNodeId(ENTITY_TYPES.USER, v.user_id), makeNodeId(ENTITY_TYPES.SUBMISSION, v.submission_id), relType),
+        source: makeNodeId(ENTITY_TYPES.USER, v.user_id),
+        target: makeNodeId(ENTITY_TYPES.SUBMISSION, v.submission_id),
+        type: relType,
+        weight: v.type === 'up' ? 1 : -1
+      });
+    }
+  }
+
+  return edges;
+}
+
+// Get submission nodes
+async function getSubmissionNodes(limit = 500) {
+  const result = await pool.query(
+    'SELECT id, user_id, user_name, user_avatar, name, url, tagline, category, description, status, upvotes, downvotes, created_at FROM submissions ORDER BY created_at DESC LIMIT $1',
+    [limit]
+  );
+  return result.rows.map(s => ({
+    id: makeNodeId(ENTITY_TYPES.SUBMISSION, s.id),
+    type: ENTITY_TYPES.SUBMISSION,
+    label: s.name || s.url,
+    subtitle: `${s.category || 'uncategorized'} | ${s.status || 'unknown'}`,
+    metadata: {
+      url: s.url,
+      tagline: s.tagline,
+      category: s.category,
+      status: s.status,
+      score: (s.upvotes || 0) - (s.downvotes || 0),
+      userName: s.user_name,
+      userAvatar: s.user_avatar
+    },
+    createdAt: s.created_at,
+    updatedAt: s.created_at
+  }));
+}
+
+// Get category nodes
+async function getCategoryNodes() {
+  const result = await pool.query(
+    'SELECT DISTINCT category FROM submissions WHERE category IS NOT NULL AND category != \'\' ORDER BY category'
+  );
+  return result.rows.map(c => ({
+    id: makeNodeId(ENTITY_TYPES.CATEGORY, c.category.toLowerCase().replace(/\s+/g, '_')),
+    type: ENTITY_TYPES.CATEGORY,
+    label: c.category,
+    subtitle: 'Category',
+    metadata: {
+      name: c.category
+    },
+    createdAt: null,
+    updatedAt: null
+  }));
+}
+
+// Get same_category edges (connect submissions in the same category)
+async function getSameCategoryEdges() {
+  const result = await pool.query(
+    'SELECT id, category FROM submissions WHERE category IS NOT NULL AND category != \'\''
+  );
+
+  const categoryGroups = {};
+  for (const s of result.rows) {
+    const cat = s.category.toLowerCase().replace(/\s+/g, '_');
+    if (!categoryGroups[cat]) {
+      categoryGroups[cat] = [];
+    }
+    categoryGroups[cat].push(s.id);
+  }
+
+  const edges = [];
+  for (const cat of Object.keys(categoryGroups)) {
+    const submissionIds = categoryGroups[cat];
+    // Connect all submissions in the same category
+    for (let i = 0; i < submissionIds.length; i++) {
+      for (let j = i + 1; j < submissionIds.length; j++) {
+        edges.push({
+          id: makeEdgeId(
+            makeNodeId(ENTITY_TYPES.SUBMISSION, submissionIds[i]),
+            makeNodeId(ENTITY_TYPES.SUBMISSION, submissionIds[j]),
+            RELATIONSHIP_TYPES.SAME_CATEGORY
+          ),
+          source: makeNodeId(ENTITY_TYPES.SUBMISSION, submissionIds[i]),
+          target: makeNodeId(ENTITY_TYPES.SUBMISSION, submissionIds[j]),
+          type: RELATIONSHIP_TYPES.SAME_CATEGORY,
+          weight: 0.2
+        });
+      }
+    }
+  }
+
+  return edges;
+}
+
+// Get file nodes
+async function getFileNodes(limit = 500) {
+  const result = await pool.query(
+    'SELECT id, user_id, username, filename, original_name, path, size_bytes, mime_type, is_public, created_at FROM user_files ORDER BY created_at DESC LIMIT $1',
+    [limit]
+  );
+  return result.rows.map(f => ({
+    id: makeNodeId(ENTITY_TYPES.FILE, f.id),
+    type: ENTITY_TYPES.FILE,
+    label: f.original_name || f.filename,
+    subtitle: formatBytes(f.size_bytes || 0),
+    metadata: {
+      username: f.username,
+      filename: f.filename,
+      mimeType: f.mime_type,
+      isPublic: f.is_public,
+      sizeBytes: f.size_bytes
+    },
+    createdAt: f.created_at,
+    updatedAt: f.created_at
+  }));
+}
+
+// Get AI study nodes by scanning space directory
+async function getAIStudyNodes(limit = 200) {
+  const nodes = [];
+  const studiesDir = path.join(SPACE_DIR);
+
+  try {
+    const usernames = fs.readdirSync(studiesDir);
+
+    for (const username of usernames) {
+      const userStudyDir = path.join(studiesDir, username, 'studies');
+
+      if (!fs.existsSync(userStudyDir)) continue;
+
+      const files = fs.readdirSync(userStudyDir);
+
+      for (const file of files) {
+        if (!file.endsWith('.md') || file === 'manifest.md') continue;
+
+        // Parse filename: ${originalFilename}_study.md
+        // The studyId is always "study" for the suffix
+        const suffix = '_study.md';
+        if (!file.endsWith(suffix)) continue;
+
+        const originalFilename = file.slice(0, -suffix.length);
+        const studyId = 'study'; // Fixed suffix identifier
+
+        const filePath = path.join(userStudyDir, file);
+        const stats = fs.statSync(filePath);
+
+        const studyKey = `${username}/${originalFilename}`;
+
+        nodes.push({
+          id: makeNodeId(ENTITY_TYPES.AI_STUDY, `${username}_${originalFilename}`),
+          type: ENTITY_TYPES.AI_STUDY,
+          label: originalFilename,
+          subtitle: `by ${username}`,
+          metadata: {
+            studyKey: studyKey,
+            username: username,
+            filename: file
+          },
+          createdAt: stats.mtime,
+          updatedAt: stats.mtime
+        });
+
+        if (nodes.length >= limit) break;
+      }
+
+      if (nodes.length >= limit) break;
+    }
+  } catch (err) {
+    console.error('Error scanning AI study files:', err);
+  }
+
+  return nodes;
+}
+
+// Get comment nodes (from study_posts)
+async function getCommentNodes(limit = 500) {
+  const result = await pool.query(
+    'SELECT id, study_key, parent_id, author, content, created_at FROM study_posts ORDER BY created_at DESC LIMIT $1',
+    [limit]
+  );
+  return result.rows.map(p => ({
+    id: makeNodeId(ENTITY_TYPES.COMMENT, p.id),
+    type: ENTITY_TYPES.COMMENT,
+    label: (p.content ? p.content.substring(0, 50) : '') + '...',
+    subtitle: `by ${p.author || 'anonymous'}`,
+    metadata: {
+      studyKey: p.study_key,
+      parentId: p.parent_id,
+      content: p.content,
+      author: p.author
+    },
+    createdAt: p.created_at,
+    updatedAt: p.created_at
+  }));
+}
+
+// Get comment edges (parent-child relationships from study_posts)
+async function getCommentEdges() {
+  const result = await pool.query(
+    'SELECT id, parent_id FROM study_posts WHERE parent_id IS NOT NULL'
+  );
+
+  return result.rows.map(p => ({
+    id: makeEdgeId(makeNodeId(ENTITY_TYPES.COMMENT, p.parent_id), makeNodeId(ENTITY_TYPES.COMMENT, p.id), RELATIONSHIP_TYPES.CHILD_OF),
+    source: makeNodeId(ENTITY_TYPES.COMMENT, p.parent_id),
+    target: makeNodeId(ENTITY_TYPES.COMMENT, p.id),
+    type: RELATIONSHIP_TYPES.CHILD_OF,
+    weight: 1
+  }));
+}
+
+// Get all edges combined
+async function getAllEdgesRaw() {
+  const [userEdges, sameCategoryEdges, commentEdges] = await Promise.all([
+    getUserEdges(),
+    getSameCategoryEdges(),
+    getCommentEdges()
+  ]);
+
+  return [...userEdges, ...sameCategoryEdges, ...commentEdges];
+}
+
+// Get graph stats
+async function getGraphStats() {
+  const [users, submissions, files, votes, edits, posts] = await Promise.all([
+    pool.query('SELECT COUNT(*) as count FROM users'),
+    pool.query('SELECT COUNT(*) as count FROM submissions'),
+    pool.query('SELECT COUNT(*) as count FROM user_files'),
+    pool.query('SELECT COUNT(*) as count FROM votes'),
+    pool.query('SELECT COUNT(*) as count FROM edits'),
+    pool.query('SELECT COUNT(*) as count FROM study_posts')
+  ]);
+
+  return {
+    users: parseInt(users.rows[0].count, 10),
+    submissions: parseInt(submissions.rows[0].count, 10),
+    files: parseInt(files.rows[0].count, 10),
+    votes: parseInt(votes.rows[0].count, 10),
+    edits: parseInt(edits.rows[0].count, 10),
+    posts: parseInt(posts.rows[0].count, 10)
+  };
+}
+
+// Get node by ID
+async function getNodeById(nodeId) {
+  if (!nodeId || typeof nodeId !== 'string') return null;
+
+  const parts = nodeId.split('_');
+  if (parts.length < 2) return null;
+
+  const type = parts[0];
+  const id = parts.slice(1).join('_');
+
+  try {
+    switch (type) {
+      case ENTITY_TYPES.USER: {
+        const result = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
+        if (result.rows.length === 0) return null;
+        const u = result.rows[0];
+        return {
+          id: makeNodeId(ENTITY_TYPES.USER, u.id),
+          type: ENTITY_TYPES.USER,
+          label: u.name || u.id,
+          subtitle: u.provider,
+          metadata: { avatar: u.avatar, provider: u.provider, email: u.email },
+          createdAt: u.created_at,
+          updatedAt: u.created_at
+        };
+      }
+      case ENTITY_TYPES.SUBMISSION: {
+        const result = await pool.query('SELECT * FROM submissions WHERE id = $1', [id]);
+        if (result.rows.length === 0) return null;
+        const s = result.rows[0];
+        return {
+          id: makeNodeId(ENTITY_TYPES.SUBMISSION, s.id),
+          type: ENTITY_TYPES.SUBMISSION,
+          label: s.name || s.url,
+          subtitle: `${s.category || 'uncategorized'} | ${s.status || 'unknown'}`,
+          metadata: {
+            url: s.url,
+            tagline: s.tagline,
+            category: s.category,
+            status: s.status,
+            score: (s.upvotes || 0) - (s.downvotes || 0)
+          },
+          createdAt: s.created_at,
+          updatedAt: s.created_at
+        };
+      }
+      case ENTITY_TYPES.FILE: {
+        const result = await pool.query('SELECT * FROM user_files WHERE id = $1', [id]);
+        if (result.rows.length === 0) return null;
+        const f = result.rows[0];
+        return {
+          id: makeNodeId(ENTITY_TYPES.FILE, f.id),
+          type: ENTITY_TYPES.FILE,
+          label: f.original_name || f.filename,
+          subtitle: formatBytes(f.size_bytes || 0),
+          metadata: {
+            username: f.username,
+            filename: f.filename,
+            mimeType: f.mime_type,
+            isPublic: f.is_public
+          },
+          createdAt: f.created_at,
+          updatedAt: f.created_at
+        };
+      }
+      case ENTITY_TYPES.COMMENT: {
+        const result = await pool.query('SELECT * FROM study_posts WHERE id = $1', [id]);
+        if (result.rows.length === 0) return null;
+        const p = result.rows[0];
+        return {
+          id: makeNodeId(ENTITY_TYPES.COMMENT, p.id),
+          type: ENTITY_TYPES.COMMENT,
+          label: (p.content ? p.content.substring(0, 50) : '') + '...',
+          subtitle: `by ${p.author || 'anonymous'}`,
+          metadata: {
+            studyKey: p.study_key,
+            parentId: p.parent_id,
+            content: p.content
+          },
+          createdAt: p.created_at,
+          updatedAt: p.created_at
+        };
+      }
+      case ENTITY_TYPES.AI_STUDY: {
+        // AI study nodes are derived from filesystem, not DB
+        // Parse the ID to get username and filename
+        const parts = id.split('/');
+        if (parts.length >= 2) {
+          const username = parts[0];
+          const filename = parts.slice(1).join('/');
+          const filePath = path.join(SPACE_DIR, username, 'studies', `${filename}_study.md`);
+          if (fs.existsSync(filePath)) {
+            const stats = fs.statSync(filePath);
+            return {
+              id: nodeId,
+              type: ENTITY_TYPES.AI_STUDY,
+              label: filename,
+              subtitle: `by ${username}`,
+              metadata: {
+                studyKey: `${username}/${filename}`,
+                username: username
+              },
+              createdAt: stats.mtime,
+              updatedAt: stats.mtime
+            };
+          }
+        }
+        return null;
+      }
+      case ENTITY_TYPES.CATEGORY: {
+        const categoryName = id.replace(/_/g, ' ');
+        return {
+          id: nodeId,
+          type: ENTITY_TYPES.CATEGORY,
+          label: categoryName,
+          subtitle: 'Category',
+          metadata: { name: categoryName },
+          createdAt: null,
+          updatedAt: null
+        };
+      }
+      default:
+        return null;
+    }
+  } catch (err) {
+    console.error('Error getting node by ID:', err);
+    return null;
+  }
+}
+
+// Get edges for a specific node
+async function getNodeEdges(nodeId) {
+  const allEdges = await getAllEdgesRaw();
+  return allEdges.filter(e => e.source === nodeId || e.target === nodeId);
+}
+
+// Main graph aggregation function
+async function getGraph({ types, center, depth = 1, limit = 500, filter }) {
+  // Load all nodes
+  const [userNodes, submissionNodes, categoryNodes, fileNodes, aiStudyNodes, commentNodes] = await Promise.all([
+    getUserNodes(),
+    getSubmissionNodes(),
+    getCategoryNodes(),
+    getFileNodes(),
+    getAIStudyNodes(),
+    getCommentNodes()
+  ]);
+
+  // Load all edges
+  const allEdges = await getAllEdgesRaw();
+
+  // Combine all nodes
+  let allNodes = [
+    ...userNodes,
+    ...submissionNodes,
+    ...categoryNodes,
+    ...fileNodes,
+    ...aiStudyNodes,
+    ...commentNodes
+  ];
+
+  // Filter by types if specified
+  if (types && types.length > 0) {
+    allNodes = allNodes.filter(n => types.includes(n.type));
+  }
+
+  // Apply text filter if specified
+  if (filter) {
+    const filterLower = filter.toLowerCase();
+    allNodes = allNodes.filter(n =>
+      (n.label && n.label.toLowerCase().includes(filterLower)) ||
+      (n.subtitle && n.subtitle.toLowerCase().includes(filterLower))
+    );
+  }
+
+  // BFS expansion from center node
+  if (center && depth > 0) {
+    const centerNodeId = center;
+    const visited = new Set([centerNodeId]);
+    let frontier = [centerNodeId];
+    let currentDepth = 0;
+
+    while (currentDepth < depth && frontier.length > 0) {
+      const nextFrontier = [];
+      for (const nodeId of frontier) {
+        const relatedEdges = allEdges.filter(e => e.source === nodeId || e.target === nodeId);
+        for (const edge of relatedEdges) {
+          const neighborId = edge.source === nodeId ? edge.target : edge.source;
+          if (!visited.has(neighborId)) {
+            visited.add(neighborId);
+            nextFrontier.push(neighborId);
+          }
+        }
+      }
+      frontier = nextFrontier;
+      currentDepth++;
+    }
+
+    // Filter nodes to only those visited (plus center)
+    allNodes = allNodes.filter(n => visited.has(n.id));
+  }
+
+  // Filter edges to only those where both nodes are in our node set
+  const nodeIds = new Set(allNodes.map(n => n.id));
+  const filteredEdges = allEdges.filter(e => nodeIds.has(e.source) && nodeIds.has(e.target));
+
+  // Apply limit
+  const returnedNodes = allNodes.slice(0, limit);
+  const returnedEdges = filteredEdges.slice(0, limit * 2); // Allow more edges than nodes
+
+  return {
+    nodes: returnedNodes,
+    edges: returnedEdges,
+    meta: {
+      totalNodes: allNodes.length,
+      totalEdges: filteredEdges.length,
+      returnedNodes: returnedNodes.length,
+      returnedEdges: returnedEdges.length
+    }
+  };
+}
+
+module.exports = {
+  ENTITY_TYPES,
+  RELATIONSHIP_TYPES,
+  NODE_COLORS,
+  makeNodeId,
+  makeEdgeId,
+  getUserNodes,
+  getUserEdges,
+  getSubmissionNodes,
+  getCategoryNodes,
+  getSameCategoryEdges,
+  getFileNodes,
+  getAIStudyNodes,
+  getCommentNodes,
+  getCommentEdges,
+  formatBytes,
+  getGraph,
+  getNodeById,
+  getNodeEdges,
+  getAllEdgesRaw,
+  getGraphStats
+};
