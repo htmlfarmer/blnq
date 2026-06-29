@@ -547,6 +547,75 @@ body.graph-page {
   background-color: var(--primary) !important;
 }
 
+/* AI Studies sidebar */
+.ai-studies-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-study-item {
+  cursor: pointer;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  transition: background 0.1s;
+}
+
+.ai-study-item:hover {
+  background: rgba(255,255,255,0.05);
+}
+
+.ai-study-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+}
+
+.ai-study-label {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.ai-study-count {
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+
+.ai-study-entities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.ai-study-entities.hidden {
+  display: none;
+}
+
+.ai-entity-chip {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 10px;
+  border: 1px solid;
+  color: var(--text);
+  background: transparent;
+}
+
+.sidebar-empty {
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: center;
+  padding: 8px 0;
+}
+
+.sidebar-loading {
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
 /* Mobile responsive */
 @media (max-width: 768px) {
   .graph-layout {

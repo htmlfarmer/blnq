@@ -34,6 +34,7 @@ const GraphModule = {
     this.buildTypeFilters();
     this.loadFromHash(); // <-- add this line
     await this.loadGraph();
+    this.loadAIStudies();
   },
 
   setupCytoscape() {
@@ -44,7 +45,7 @@ const GraphModule = {
           selector: 'edge[type]',
           style: {
             'label': 'data(type)',
-            'font-size': '9px',
+            'font-size': 9,
             'color': '#8b8b9a',
             'text-opacity': 0,
             'text-background-color': '#12121a',
@@ -60,7 +61,7 @@ const GraphModule = {
             'background-color': 'data(color)',
             'label': 'data(label)',
             'color': '#ffffff',
-            'font-size': '11px',
+            'font-size': 11,
             'font-family': 'Inter, sans-serif',
             'text-valign': 'bottom',
             'text-margin-y': 6,
@@ -101,8 +102,7 @@ const GraphModule = {
       ],
       layout: { name: 'preset' },
       minZoom: 0.2,
-      maxZoom: 4,
-      wheelSensitivity: 0.3
+      maxZoom: 4
     });
 
     // Auto-save pan/zoom on change
@@ -261,14 +261,14 @@ const GraphModule = {
 
     // Style ghost nodes
     this.cy.style()
-      .selector('node[isGhost = true]')
+      .selector('node[isGhost]')
       .style({
         'background-color': '#475569',
         'border-style': 'dashed',
         'border-width': 2,
         'border-color': '#64748b',
-        'font-size': '10px',
-        'font-weight': '700',
+        'font-size': 10,
+        'font-weight': 700,
         'color': '#8b8b9a',
         'text-outline-color': '#0a0a0f',
         'text-outline-width': 2,
@@ -465,7 +465,7 @@ const GraphModule = {
     });
 
     // Ghost node click → expand
-    this.cy.on('tap', 'node[isGhost = true]', evt => {
+    this.cy.on('tap', 'node[isGhost]', evt => {
       const ghost = evt.target;
       const targetId = ghost.data('ghostFor');
       const targetNode = this.cy.getElementById(targetId);
@@ -855,6 +855,62 @@ const GraphModule = {
       document.getElementById('statCategories').textContent = stats.category || 0;
     } catch (err) {
       // silently fail - stats are non-critical
+    }
+  },
+
+  async loadAIStudies() {
+    const section = document.getElementById('aiStudiesSection');
+    const list = document.getElementById('aiStudiesList');
+    if (!section || !list) return;
+
+    section.style.display = 'block';
+
+    try {
+      const res = await fetch('/api/graph/studies/anonymous');
+      const data = await res.json();
+      const studies = data.studies || [];
+
+      if (!studies || studies.length === 0) {
+        list.innerHTML = '<div class="sidebar-empty">No studies yet. Study a file to see it here.</div>';
+        return;
+      }
+
+      list.innerHTML = studies.map(study => `
+        <div class="ai-study-item" data-file-id="${study.fileId}">
+          <div class="ai-study-header">
+            <span class="ai-study-label">${study.entities[0]?.label || 'Document'}</span>
+            <span class="ai-study-count">${study.entities.length} entities</span>
+          </div>
+          <div class="ai-study-entities hidden">
+            ${study.entities.map(e => `
+              <span class="ai-entity-chip">${e.label}</span>
+            `).join('')}
+          </div>
+        </div>
+      `).join('');
+
+      // Wire up expand/collapse
+      list.querySelectorAll('.ai-study-header').forEach(header => {
+        header.addEventListener('click', () => {
+          const entities = header.nextElementSibling;
+          entities.classList.toggle('hidden');
+          header.classList.toggle('expanded');
+        });
+      });
+
+      // Wire up click to inject
+      list.querySelectorAll('.ai-study-item').forEach(item => {
+        item.addEventListener('click', async (e) => {
+          if (e.target.classList.contains('ai-entity-chip')) return;
+          const fileId = item.dataset.fileId;
+          const study = studies.find(s => s.fileId === fileId);
+          if (study && window.GraphIntegration) {
+            this.injectStudyNodes(study.entities, fileId, fileId);
+          }
+        });
+      });
+    } catch (err) {
+      list.innerHTML = '<div class="sidebar-empty">Failed to load studies</div>';
     }
   },
 
