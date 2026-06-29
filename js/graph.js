@@ -418,9 +418,77 @@ const GraphModule = {
   async expandNode(node) {
     const nodeId = node.id();
     try {
-      const res = await fetch(`/api/graph?center=${encodeURIComponent(nodeId)}&depth=2&limit=500`);
+      const res = await fetch(`/api/graph?center=${encodeURIComponent(nodeId)}&depth=${this.filters.depth + 1}&limit=500`);
       const data = await res.json();
-      this.renderGraph(data);
+
+      // Filter out nodes that are already in the graph
+      const existingIds = new Set(this.cy.nodes().map(n => n.id()));
+      const newNodes = data.nodes.filter(n => !existingIds.has(n.id));
+      const newEdges = data.edges.filter(e =>
+        !existingIds.has(e.source) && !existingIds.has(e.target)
+      );
+
+      // Add new nodes
+      const nodesToAdd = newNodes.map(n => ({
+        data: {
+          id: n.id,
+          label: n.label.length > 20 ? n.label.substring(0, 18) + '…' : n.label,
+          fullLabel: n.label,
+          color: this.NODE_COLORS[n.type] || '#64748b',
+          type: n.type,
+          subtitle: n.subtitle || '',
+          metadata: n.metadata || {},
+          connections: 0
+        }
+      }));
+
+      // Count connections for new nodes
+      const connCount = {};
+      for (const edge of [...data.edges]) {
+        connCount[edge.source] = (connCount[edge.source] || 0) + 1;
+        connCount[edge.target] = (connCount[edge.target] || 0) + 1;
+      }
+      nodesToAdd.forEach(n => {
+        n.data.connections = connCount[n.data.id] || 0;
+      });
+
+      // Add new edges (only those connecting already-existing nodes)
+      const existingEdges = new Set(this.cy.edges().map(e => e.id()));
+      const edgesToAdd = data.edges
+        .filter(e => existingIds.has(e.source) && existingIds.has(e.target) && !existingEdges.has(e.id))
+        .map(e => ({
+          data: {
+            id: e.id,
+            source: e.source,
+            target: e.target,
+            type: e.type,
+            weight: Math.max(0.5, e.weight * 3)
+          }
+        }));
+
+      if (nodesToAdd.length > 0) {
+        this.cy.add(nodesToAdd);
+      }
+      if (edgesToAdd.length > 0) {
+        this.cy.add(edgesToAdd);
+      }
+
+      // Run layout to reposition new nodes
+      if (nodesToAdd.length > 0) {
+        this.cy.layout({
+          name: 'cose',
+          animate: true,
+          animationDuration: 500,
+          nodeRepulsion: 8000,
+          idealEdgeLength: 100,
+          edgeElasticity: 100,
+          fit: false,
+          padding: 50
+        }).run();
+      }
+
+      this.showToast(`Added ${nodesToAdd.length} new nodes`, 'success');
+      this.saveToHash();
     } catch (err) {
       this.showToast('Failed to expand', 'error');
     }
