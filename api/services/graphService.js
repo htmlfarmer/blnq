@@ -604,6 +604,24 @@ async function getGraphStats() {
 async function getNodeById(nodeId) {
   if (!nodeId || typeof nodeId !== 'string') return null;
 
+  // Handle ai_entity nodes (format: ai_entity:type:label)
+  if (nodeId.startsWith('ai_entity:')) {
+    const parts = nodeId.split(':');
+    if (parts.length >= 3) {
+      const entityType = parts[1];
+      const label = parts.slice(2).join(':');
+      return {
+        id: nodeId,
+        type: 'ai_entity',
+        label: label,
+        entityType: entityType,
+        subtitle: entityType,
+        metadata: { entityType: entityType, source: 'ai_extraction' }
+      };
+    }
+    return null;
+  }
+
   const parts = nodeId.split('_');
   if (parts.length < 2) return null;
 
