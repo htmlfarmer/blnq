@@ -236,4 +236,72 @@ router.get('/studies/:username', async (req, res) => {
   }
 });
 
-module.exports = router;
+// Find connections between a new file and existing file nodes based on entity similarity
+async function findFileConnections(fileId, newEntities) {
+  if (!newEntities || newEntities.length === 0) {
+    return [];
+  }
+
+  try {
+    // Get existing file entities from graph_relations
+    const existingFilesResult = await pool.query(`
+      SELECT DISTINCT ON (source_id)
+        source_id as file_id,
+        target_id as entity_id,
+        split_part(target_id, ':', 3) as entity_label
+      FROM graph_relations
+      WHERE relationship_type = 'ai_extracted_from'
+        AND source_id != $1
+        AND source_id LIKE 'qu_%'
+      ORDER BY source_id, created_at DESC
+    `, [fileId]);
+
+    // Group entities by file
+    const fileEntities = {};
+    for (const row of existingFilesResult.rows) {
+      if (!fileEntities[row.file_id]) {
+        fileEntities[row.file_id] = [];
+      }
+      if (row.entity_label) {
+        fileEntities[row.file_id].push(row.entity_label.toLowerCase());
+      }
+    }
+
+    // Calculate Jaccard similarity
+    const newLabels = newEntities.map(e => e.label.toLowerCase());
+    const connections = [];
+
+    for (const [targetFile, targetLabels] of Object.entries(fileEntities)) {
+      const common = newLabels.filter(l => targetLabels.includes(l));
+      if (common.length === 0) continue;
+
+      const score = common.length / Math.max(newLabels.length, targetLabels.length);
+      if (score > 0.15) {
+        connections.push({
+          targetId: `file_${targetFile}`,
+          score: Math.round(score * 100) / 100,
+          commonTerms: common
+        });
+      }
+    }
+
+    // Create edges for connections
+    if (connections.length > 0) {
+      for (const conn of connections) {
+        const edgeId = `edge_${fileId}_${conn.targetId}`;
+        await pool.query(`
+          INSERT INTO graph_relations (id, source_id, target_id, relationship_type, created_by)
+          VALUES ($1, $2, $3, $4, $5)
+          ON CONFLICT (source_id, target_id, relationship_type) DO NOTHING
+        `, [edgeId, fileId, conn.targetId, 'related_to', 'ai']);
+      }
+    }
+
+    return connections.slice(0, 10); // Return top 10
+  } catch (err) {
+    console.error('findFileConnections error:', err);
+    return [];
+  }
+}
+
+module.exports = { router, findFileConnections };
