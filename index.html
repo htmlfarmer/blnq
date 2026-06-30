@@ -380,6 +380,7 @@
             <div class="file-actions">
               <a href="${path}" target="_blank" class="file-btn download">View</a>
               <button class="file-btn share" onclick="copyStudyLink('${username}', '${f.filename}', '${id}')">Copy Study Link</button>
+              <a href="/graph#file_${id}" target="_blank" class="file-btn" style="color:var(--primary);">Graph</a>
               <button class="file-btn study" onclick="studyFile('${id}')">Study</button>
               <button class="file-btn toggle" onclick="togglePublic('${id}', ${!f.is_public})">${f.is_public ? 'Private' : 'Public'}</button>
               <button class="file-btn delete" onclick="deleteFile('${id}')">Delete</button>
