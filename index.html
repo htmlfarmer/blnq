@@ -259,7 +259,7 @@
   </div>
 
   <script>
-    const API = '/api/space';
+    const API = '/api/quick';
 
     const dropZone = document.getElementById('dropZone');
     const fileInput = document.getElementById('fileInput');
@@ -278,14 +278,14 @@
     // --- Quota ---
     async function loadQuota() {
       try {
-        const res = await fetch(`${API}/quota`);
+        const res = await fetch(`${API}/status`);
         if (!res.ok) throw new Error();
         const data = await res.json();
         quotaUsed = data.used;
         quotaLimit = data.limit;
         const pct = (quotaUsed / quotaLimit) * 100;
         quotaFill.style.width = pct.toFixed(4) + '%';
-        quotaText.textContent = formatSize(quotaUsed) + ' / 1 TB';
+        quotaText.textContent = formatSize(quotaUsed) + ' / 1 GB';
         quotaBar.style.display = 'block';
       } catch {
         quotaBar.style.display = 'none';
@@ -332,7 +332,7 @@
         form.append('file', file);
 
         try {
-          const res = await fetch(`${API}/upload`, { method: 'POST', body: form });
+          const res = await fetch(`${API}/`, { method: 'POST', body: form });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = await res.json();
           files.unshift(data.file);
@@ -359,12 +359,14 @@
       }
       fileList.innerHTML = files.map(f => {
         const icon = getIcon(f.original_name || f.filename);
-        const size = formatSize(f.size_bytes || 0);
+        const size = formatSize(f.size || 0);
         const pub = f.is_public ? 'public' : 'private';
         const id = f.id;
         const name = esc(f.original_name || f.filename);
         const username = esc(f.username || 'anonymous');
-        const path = `/api/space/${username}/${f.filename}`;
+        const path = f.url || `/uploads/${id}/${f.filename}`;
+        // For graph, normalize ID to file_<id> format
+        const graphId = id.startsWith('file_') ? id : (id.startsWith('qu_') ? `file_${id}` : id);
 
         return `
           <div class="file-card" data-id="${id}">
@@ -373,16 +375,14 @@
               <div class="file-name">${name}</div>
               <div class="file-meta">
                 <span>${size}</span>
-                <span>${timeAgo(f.created_at)}</span>
-                <span class="file-badge ${pub}">${pub}</span>
+                <span>${timeAgo(f.created)}</span>
               </div>
             </div>
             <div class="file-actions">
               <a href="${path}" target="_blank" class="file-btn download">View</a>
               <button class="file-btn share" onclick="copyStudyLink('${username}', '${f.filename}', '${id}')">Copy Study Link</button>
-              <a href="/graph#file_${id}" target="_blank" class="file-btn" style="color:var(--primary);">Graph</a>
+              <a href="/graph#${graphId}" target="_blank" class="file-btn" style="color:var(--primary);">Graph</a>
               <button class="file-btn study" onclick="studyFile('${id}')">Study</button>
-              <button class="file-btn toggle" onclick="togglePublic('${id}', ${!f.is_public})">${f.is_public ? 'Private' : 'Public'}</button>
               <button class="file-btn delete" onclick="deleteFile('${id}')">Delete</button>
             </div>
           </div>
@@ -392,22 +392,10 @@
 
     // --- Copy Study Link ---
     async function copyStudyLink(username, filename, id) {
-      // Auto-make file public when sharing study link
-      const f = files.find(x => x.id === id);
-      if (f && !f.is_public) {
-        try {
-          await fetch(`${API}/files/${id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ is_public: true })
-          });
-          f.is_public = true;
-          renderFiles();
-        } catch { /* continue anyway */ }
-      }
+      // Quick uploads are always public
       const url = `${window.location.origin}/study.html?u=${encodeURIComponent(username)}&f=${encodeURIComponent(filename)}`;
       navigator.clipboard.writeText(url).then(() => {
-        showToast('Study link copied! (file is now public)', 'success');
+        showToast('Study link copied!', 'success');
       }).catch(() => {
         showToast('Link: ' + url, 'success');
       });
@@ -423,23 +411,57 @@
       const modal = document.getElementById('studyModal');
       const body = document.getElementById('studyBody');
       modal.classList.add('active');
-      body.innerHTML = '<div class="study-loading">Step 1/4: Reading file from storage...<span class="blink">...</span></div>';
+      body.innerHTML = '<div class="study-loading">Analyzing file for knowledge graph...<span class="blink">...</span></div>';
 
-      // Auto-make public if private
-      if (!f.is_public) {
-        try {
-          await fetch(`${API}/files/${id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ is_public: true })
-          });
-          f.is_public = true;
-          renderFiles();
-        } catch { /* continue anyway */ }
-      }
-
+      // Trigger auto-analysis for knowledge graph
       try {
-        const fileRes = await fetch(`/api/space/${encodeURIComponent(f.username || 'anonymous')}/${encodeURIComponent(f.filename)}/study`);
+        // Fetch file content
+        const username = f.username || 'anonymous';
+        const filename = f.filename || f.original_name;
+        const contentRes = await fetch(`/api/space/${encodeURIComponent(username)}/${encodeURIComponent(filename)}/study`);
+        let content = '';
+        if (contentRes.ok) {
+          const data = await contentRes.json();
+          content = data.content || '';
+        }
+
+        // Send to analysis endpoint
+        const analyzeRes = await fetch('/api/study/analyze-upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileId: id, username, filename, content })
+        });
+
+        const result = await analyzeRes.json();
+
+        body.innerHTML = `
+          <div class="study-filename">${esc(f.original_name || f.filename)}</div>
+          <div style="padding:20px;text-align:center;">
+            <h3 style="color:#00ff88;">Analysis Complete!</h3>
+            <p style="color:#8888aa;">Found ${result.entities?.length || 0} entities</p>
+            <p style="color:#8888aa;">Found ${result.connections?.length || 0} connections</p>
+            <a href="/graph#file_${id}" target="_blank" class="graph-btn" style="display:inline-block;margin-top:20px;padding:10px 20px;background:#00ff88;color:#000;border-radius:8px;text-decoration:none;">View in Knowledge Graph →</a>
+          </div>
+        `;
+
+        // Trigger graph injection if entities found
+        if (result.entities && result.entities.length > 0) {
+          const msg = {
+            type: 'STUDY_COMPLETE',
+            entities: result.entities,
+            fileId: result.nodeId || `file_${id}`,
+            fileName: filename
+          };
+          const queue = JSON.parse(sessionStorage.getItem('study_complete_queue') || '[]');
+          queue.push(msg);
+          sessionStorage.setItem('study_complete_queue', JSON.stringify(queue));
+          window.dispatchEvent(new StorageEvent('storage', { key: 'study_complete_queue', newValue: JSON.stringify(queue) }));
+          window.postMessage(msg, '*');
+        }
+      } catch (err) {
+        body.innerHTML = `<div class="study-error">Analysis failed: ${esc(err.message)}</div>`;
+      }
+    }
         if (!fileRes.ok) {
           const err = await fileRes.json().catch(() => ({}));
           throw new Error(err.error || 'Could not read file');
@@ -697,7 +719,7 @@
     async function deleteFile(id) {
       if (!confirm('Delete this file?')) return;
       try {
-        const res = await fetch(`${API}/files/${id}`, { method: 'DELETE' });
+        const res = await fetch(`${API}/file/${id}`, { method: 'DELETE' });
         if (!res.ok) throw new Error();
         files = files.filter(f => f.id !== id);
         renderFiles();
@@ -750,7 +772,7 @@
     // --- Init ---
     async function loadFiles() {
       try {
-        const res = await fetch(`${API}/files`);
+        const res = await fetch(`${API}/status`);
         if (!res.ok) throw new Error();
         const data = await res.json();
         files = data.files || [];
