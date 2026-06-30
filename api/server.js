@@ -936,8 +936,10 @@ app.post('/api/study/stream', async (req, res) => {
 Document:
 ${truncated}
 
-After your analysis, respond with one JSON block like:
-{"entities":[{"type":"skill","label":"Python","weight":0.9},{"type":"experience","label":"Software Engineer","weight":0.8},{"type":"education","label":"MIT","weight":0.7}]}`;
+IMPORTANT: End your response with a JSON block that contains extracted entities in this exact format (no code blocks, no markdown, just the raw JSON):
+{"entities":[{"type":"skill","label":"Python","weight":0.9},{"type":"experience","label":"Software Engineer","weight":0.8},{"type":"education","label":"MIT","weight":0.7}]}
+
+Extract 5-15 entities from the document covering: skills, technologies, concepts, roles, tools, or any other meaningful items. Use entity types like: skill, experience, education, certification, tool, concept, or other.`;
 
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
@@ -1034,6 +1036,95 @@ After your analysis, respond with one JSON block like:
     console.error('Study stream error:', err);
     res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`);
     res.end();
+  }
+});
+
+// POST /api/study/analyze-upload - analyze uploaded file and inject into knowledge graph
+app.post('/api/study/analyze-upload', async (req, res) => {
+  const { fileId, username, filename, content } = req.body;
+
+  if (!fileId || !content) {
+    return res.status(400).json({ error: 'fileId and content required' });
+  }
+
+  const AI_URL = process.env.AI_STUDY_URL || 'http://192.168.1.33:8080';
+  const AI_MODEL = process.env.AI_STUDY_MODEL || 'gemma4:e2b';
+
+  const truncated = String(content).slice(0, 40000);
+  const prompt = `You are an AI study assistant. Extract entities from this document.
+
+IMPORTANT: End your response with a JSON block in this exact format (no code blocks, no markdown):
+{"entities":[{"type":"skill","label":"Python","weight":0.9},{"type":"concept","label":"Machine Learning","weight":0.8}]}
+
+Extract 5-15 entities covering: skills, technologies, concepts, roles, tools, topics. Use types: skill, concept, tool, role, topic, or other.
+
+Document: ${truncated}`;
+
+  try {
+    // Call AI for entity extraction
+    const aiRes = await fetch(`${AI_URL}/api/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: AI_MODEL, prompt, stream: false })
+    });
+
+    if (!aiRes.ok) {
+      return res.status(500).json({ error: 'AI analysis failed' });
+    }
+
+    const aiData = await aiRes.json();
+    const fullResponse = aiData.response || '';
+
+    // Extract entities from response
+    let entities = [];
+    const patterns = [
+      /\{"entities":\[[\s\S]*?\]\}/,
+      /```(?:json)?\s*\n?(\{"entities":\[[\s\S]*?\]\})\n?```/,
+      /entities\s*:\s*(\[[\s\S]*?\])/
+    ];
+    for (const pattern of patterns) {
+      const match = fullResponse.match(pattern);
+      if (match) {
+        try {
+          const jsonStr = match[1] || match[0];
+          let parsed = null;
+          try {
+            parsed = JSON.parse(jsonStr);
+          } catch {
+            if (jsonStr.startsWith('[')) {
+              parsed = JSON.parse(`{"entities":${jsonStr}}`);
+            }
+          }
+          if (parsed && parsed.entities) {
+            entities = parsed.entities;
+            break;
+          } else if (parsed && Array.isArray(parsed)) {
+            entities = parsed;
+            break;
+          }
+        } catch { /* skip */ }
+      }
+    }
+
+    // Save entities to graph_relations via existing function
+    if (entities.length > 0) {
+      const { saveStudyEntities } = require('./services/graphService');
+      await saveStudyEntities({ fileId, fileName: filename, username, entities });
+    }
+
+    // Find connections to existing file nodes
+    const { findFileConnections } = require('./routes/graph');
+    const connections = await findFileConnections(fileId, entities);
+
+    res.json({
+      success: true,
+      entities,
+      connections,
+      nodeId: `file_${fileId}`
+    });
+  } catch (err) {
+    console.error('analyze-upload error:', err);
+    res.status(500).json({ error: 'Analysis failed' });
   }
 });
 
