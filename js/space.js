@@ -94,6 +94,13 @@ const SpaceModule = {
                 this.files.push(response.file || response);
                 completedFiles++;
                 progressBar.style.width = `${(completedFiles / totalFiles) * 100}%`;
+
+                // Trigger background analysis for knowledge graph
+                const uploadedFile = response.file || response;
+                if (uploadedFile && uploadedFile.id) {
+                  this.triggerGraphAnalysis(uploadedFile.id, uploadedFile.username || '', uploadedFile.filename || uploadedFile.name);
+                }
+
                 resolve();
               } catch (e) {
                 completedFiles++;
@@ -133,6 +140,53 @@ const SpaceModule = {
 
     if (completedFiles > 0) {
       this.showToast('File uploaded!', 'success');
+    }
+  },
+
+  async triggerGraphAnalysis(fileId, username, filename) {
+    // Show "mapping" toast
+    this.showToast('Mapping connections...', 'info');
+
+    try {
+      // Fetch file content
+      const contentRes = await fetch(`/api/space/${encodeURIComponent(username)}/${encodeURIComponent(filename)}/study`);
+      if (!contentRes.ok) throw new Error('Failed to fetch content');
+
+      const contentData = await contentRes.json();
+      const content = contentData.content || '';
+
+      // Send to analysis endpoint
+      const analyzeRes = await fetch('/api/study/analyze-upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fileId, username, filename, content })
+      });
+
+      if (!analyzeRes.ok) throw new Error('Analysis failed');
+
+      const result = await analyzeRes.json();
+
+      // Show success with link to view graph
+      this.showToast(`Analysis complete! Found ${result.entities?.length || 0} entities and ${result.connections?.length || 0} connections`, 'success');
+
+      // If entities found, trigger graph injection
+      if (result.entities && result.entities.length > 0) {
+        // Queue for graph page to pick up
+        const msg = {
+          type: 'STUDY_COMPLETE',
+          entities: result.entities,
+          fileId: result.nodeId || `file_${fileId}`,
+          fileName: filename
+        };
+        const queue = JSON.parse(sessionStorage.getItem('study_complete_queue') || '[]');
+        queue.push(msg);
+        sessionStorage.setItem('study_complete_queue', JSON.stringify(queue));
+        window.dispatchEvent(new StorageEvent('storage', { key: 'study_complete_queue', newValue: JSON.stringify(queue) }));
+        window.postMessage(msg, '*');
+      }
+    } catch (err) {
+      console.warn('Graph analysis failed:', err);
+      // Silent failure - don't interrupt user experience
     }
   },
 
@@ -316,16 +370,45 @@ const SpaceModule = {
           }
         }
 
-        // Extract entities from fullResponse
-        const entityMatch = fullResponse.match(/\{"entities":\[[\s\S]*?\]\}/);
+        // Extract entities from fullResponse - more robust regex that handles code blocks
         let entities = [];
-        if (entityMatch) {
-          try {
-            const parsed = JSON.parse(entityMatch[0]);
-            entities = parsed.entities || [];
-          } catch (e) {
-            console.warn('Failed to parse entity JSON:', e);
+        // Try multiple patterns: plain JSON, JSON in code blocks, or JSON after text
+        const patterns = [
+          /\{"entities":\[[\s\S]*?\]\}/,  // Plain JSON
+          /```(?:json)?\s*\n?(\{"entities":\[[\s\S]*?\]\})\n?```/,  // JSON in code block
+          /entities\s*:\s*(\[[\s\S]*?\])/  // Just the entities array
+        ];
+        for (const pattern of patterns) {
+          const match = fullResponse.match(pattern);
+          if (match) {
+            try {
+              const jsonStr = match[1] || match[0];
+              // Try to parse the full match or the captured group
+              let parsed = null;
+              try {
+                parsed = JSON.parse(jsonStr);
+              } catch {
+                // Try wrapping in braces if we only got the array
+                if (jsonStr.startsWith('[')) {
+                  parsed = JSON.parse(`{"entities":${jsonStr}}`);
+                }
+              }
+              if (parsed && parsed.entities) {
+                entities = parsed.entities;
+                console.log('Extracted entities:', entities.length);
+                break;
+              } else if (parsed && Array.isArray(parsed)) {
+                entities = parsed;
+                console.log('Extracted entities from array:', entities.length);
+                break;
+              }
+            } catch (e) {
+              console.warn('Entity parse attempt failed:', e);
+            }
           }
+        }
+        if (entities.length === 0) {
+          console.log('No entities extracted. Response preview:', fullResponse.slice(-500));
         }
         this.lastStudyEntities = entities;
         this.lastStudyFileId = data.id || null;
