@@ -475,6 +475,11 @@
             <div id="reanalyzeStatus" style="color:#555566;font-size:0.75rem;margin-top:8px;"></div>
             <div id="reanalyzeResult" style="margin-top:12px;color:#ccc;font-size:0.88rem;line-height:1.7;white-space:pre-wrap;"></div>
           </div>
+
+          <!-- View on Graph link -->
+          <div style="margin-top:16px;text-align:center;">
+            <a href="/graph" id="viewGraphLink" style="color:#00e5ff;font-size:0.85rem;text-decoration:none;opacity:0.7;" target="_blank">View full knowledge graph →</a>
+          </div>
         `;
 
         // Stream AI response from local Ollama
@@ -574,19 +579,23 @@
       const resultEl = document.getElementById('reanalyzeResult');
       const selectedText = input.value.trim();
 
-      if (!selectedText) {
+      let userText = selectedText;
+      if (!userText) {
         // Try to get browser selection
         const selection = window.getSelection().toString().trim();
-        if (!selection) {
-          statusEl.textContent = 'Please paste text from the analysis above, or type a question.';
-          statusEl.style.color = '#ff6b35';
-          return;
+        if (selection) {
+          input.value = selection;
+          userText = selection;
         }
-        input.value = selection;
       }
 
-      const userText = input.value.trim();
-      const fullPrompt = promptPrefix + '\n\n' + userText;
+      let fullPrompt;
+      if (userText) {
+        fullPrompt = promptPrefix + '\n\n' + userText;
+      } else {
+        // Quick buttons can work without pasting text - the promptPrefix is the question itself
+        fullPrompt = promptPrefix;
+      }
       const modelPrompt = `You are a helpful AI study assistant. The user is asking you to re-analyze part of an AI-generated analysis. Be specific, detailed, and cite the text you're responding to.\n\n${fullPrompt}`;
 
       statusEl.textContent = '● Sending to AI...';

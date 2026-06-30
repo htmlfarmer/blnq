@@ -12,7 +12,7 @@ const fs = require('fs');
 const { Pool } = require('pg');
 const quickUploadRouter = require('./routes/quick-upload');
 const userSpaceRouter = require('./routes/user-space');
-const graphRouter = require('./routes/graph');
+const { router: graphRouter, findFileConnections } = require('./routes/graph');
 
 const app = express();
 const PORT = process.env.PORT || 3099;
@@ -1113,7 +1113,6 @@ Document: ${truncated}`;
     }
 
     // Find connections to existing file nodes
-    const { findFileConnections } = require('./routes/graph');
     const connections = await findFileConnections(fileId, entities);
 
     res.json({
