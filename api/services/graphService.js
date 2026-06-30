@@ -494,28 +494,41 @@ async function addGraphRelation(sourceId, targetId, type, createdBy = 'anonymous
 // Get custom graph relationship edges
 async function getGraphRelationEdges() {
   const result = await pool.query('SELECT * FROM graph_relations');
-  return result.rows.map(r => ({
-    id: `custom_${r.id}`,
-    source: r.source_id,
-    target: r.target_id,
-    type: r.relationship_type,
-    weight: 1
-  }));
+  return result.rows.map(r => {
+    // Normalize source_id to graph node format (file_<id> for quick upload files)
+    let sourceId = r.source_id;
+    if (!sourceId.startsWith('file_') && sourceId.match(/^qu_/)) {
+      sourceId = `file_${sourceId}`;
+    } else if (!sourceId.startsWith('file_') && !sourceId.startsWith('ai_') && !sourceId.startsWith('user_') && !sourceId.startsWith('submission_')) {
+      // For IDs that aren't already prefixed, add file_ prefix for quick upload IDs
+      if (sourceId.match(/^[a-zA-Z0-9]+$/)) {
+        sourceId = `file_${sourceId}`;
+      }
+    }
+    return {
+      id: `custom_${r.id}`,
+      source: sourceId,
+      target: r.target_id,
+      type: r.relationship_type,
+      weight: 1
+    };
+  });
 }
 
 // Save study entities (AI-extracted entities from a file study)
 async function saveStudyEntities({ fileId, fileName, username, entities }) {
+  const sourceNodeId = `file_${fileId}`; // Normalize to graph node ID format
   const results = await Promise.all(
     entities.map(async (entity) => {
       const nodeId = `ai_entity:${entity.type}:${entity.label}`;
-      const edgeId = `edge_${fileId}_${nodeId}`;
+      const edgeId = `edge_${sourceNodeId}_${nodeId}`;
 
       // Upsert the entity node
       await pool.query(`
         INSERT INTO graph_relations (id, source_id, target_id, relationship_type, created_by)
         VALUES ($1, $2, $3, $4, $5)
         ON CONFLICT (source_id, target_id, relationship_type) DO NOTHING
-      `, [edgeId, fileId, nodeId, 'ai_extracted_from', 'ai']);
+      `, [edgeId, sourceNodeId, nodeId, 'ai_extracted_from', 'ai']);
 
       return { id: nodeId, type: entity.type, label: entity.label, weight: entity.weight };
     })

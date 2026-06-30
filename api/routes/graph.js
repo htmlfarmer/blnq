@@ -242,8 +242,11 @@ async function findFileConnections(fileId, newEntities) {
     return [];
   }
 
+  const sourceNodeId = `file_${fileId}`; // Normalize to graph node ID format
+
   try {
     // Get existing file entities from graph_relations
+    // Query for both old format (qu_*) and new format (file_qu_*)
     const existingFilesResult = await pool.query(`
       SELECT DISTINCT ON (source_id)
         source_id as file_id,
@@ -252,18 +255,24 @@ async function findFileConnections(fileId, newEntities) {
       FROM graph_relations
       WHERE relationship_type = 'ai_extracted_from'
         AND source_id != $1
-        AND source_id LIKE 'qu_%'
+        AND source_id != $2
+        AND (source_id LIKE 'qu_%' OR source_id LIKE 'file_qu_%')
       ORDER BY source_id, created_at DESC
-    `, [fileId]);
+    `, [fileId, sourceNodeId]);
 
     // Group entities by file
     const fileEntities = {};
     for (const row of existingFilesResult.rows) {
-      if (!fileEntities[row.file_id]) {
-        fileEntities[row.file_id] = [];
+      // Normalize file_id to match graph node ID format
+      let normalizedFileId = row.file_id;
+      if (!normalizedFileId.startsWith('file_')) {
+        normalizedFileId = `file_${normalizedFileId}`;
+      }
+      if (!fileEntities[normalizedFileId]) {
+        fileEntities[normalizedFileId] = [];
       }
       if (row.entity_label) {
-        fileEntities[row.file_id].push(row.entity_label.toLowerCase());
+        fileEntities[normalizedFileId].push(row.entity_label.toLowerCase());
       }
     }
 
@@ -278,7 +287,7 @@ async function findFileConnections(fileId, newEntities) {
       const score = common.length / Math.max(newLabels.length, targetLabels.length);
       if (score > 0.15) {
         connections.push({
-          targetId: `file_${targetFile}`,
+          targetId: targetFile, // Already normalized
           score: Math.round(score * 100) / 100,
           commonTerms: common
         });
@@ -288,12 +297,12 @@ async function findFileConnections(fileId, newEntities) {
     // Create edges for connections
     if (connections.length > 0) {
       for (const conn of connections) {
-        const edgeId = `edge_${fileId}_${conn.targetId}`;
+        const edgeId = `edge_${sourceNodeId}_${conn.targetId}`;
         await pool.query(`
           INSERT INTO graph_relations (id, source_id, target_id, relationship_type, created_by)
           VALUES ($1, $2, $3, $4, $5)
           ON CONFLICT (source_id, target_id, relationship_type) DO NOTHING
-        `, [edgeId, fileId, conn.targetId, 'related_to', 'ai']);
+        `, [edgeId, sourceNodeId, conn.targetId, 'related_to', 'ai']);
       }
     }
 
