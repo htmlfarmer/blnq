@@ -308,7 +308,7 @@
         };
 
         const res = await new Promise((resolve, reject) => {
-          xhr.open('POST', '/api/quick/quick');
+          xhr.open('POST', '/api/quick/');
           xhr.onload = () => resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, json: () => JSON.parse(xhr.responseText) });
           xhr.onerror = () => reject(new Error('Network error'));
           xhr.send(formData);
