@@ -65,7 +65,7 @@ async function recordUpload(ip, filename, fileSize, originalName) {
 }
 
 // POST /api/quick/upload - Upload a file
-router.post('/quick', upload.single('file'), async (req, res) => {
+router.post('/', upload.single('file'), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'No file provided' });
   }
@@ -107,7 +107,7 @@ router.post('/quick', upload.single('file'), async (req, res) => {
 });
 
 // GET /api/quick/status - Get upload status for IP
-router.get('/quick/status', async (req, res) => {
+router.get('/status', async (req, res) => {
   const ip = req.ip || req.connection.remoteAddress || 'anonymous';
   const used = await getIpUsage(ip);
 
@@ -133,7 +133,7 @@ router.get('/quick/status', async (req, res) => {
 });
 
 // DELETE /api/quick/file/:id - Delete a file
-router.delete('/quick/file/:id', async (req, res) => {
+router.delete('/file/:id', async (req, res) => {
   const { id } = req.params;
   const ip = req.ip || req.connection.remoteAddress || 'anonymous';
 
@@ -159,7 +159,7 @@ router.delete('/quick/file/:id', async (req, res) => {
 });
 
 // GET /api/quick/bandwidth - Get bandwidth config
-router.get('/quick/bandwidth', (req, res) => {
+router.get('/bandwidth', (req, res) => {
   res.json({
     max_upload_speed_mbps: MAX_UPLOAD_SPEED_MBPS,
     max_file_size_bytes: MAX_FILE_SIZE,
@@ -169,7 +169,7 @@ router.get('/quick/bandwidth', (req, res) => {
 });
 
 // POST /api/quick/cleanup - Cleanup expired files
-router.post('/quick/cleanup', async (req, res) => {
+router.post('/cleanup', async (req, res) => {
   const result = await pool.query(
     'SELECT id, filename, ip_address FROM quick_uploads WHERE expires_at < NOW()'
   );

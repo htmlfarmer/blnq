@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Space - BLNQ</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css">
+  <style>
+    :root {
+      --primary: #00ff88;
+      --primary-dark: #00cc6a;
+      --surface: #151520;
+      --border: #2a2a3a;
+      --text: #ffffff;
+      --text-muted: #888899;
+      --error: #ff4757;
+      --radius: 8px;
+      --font-mono: 'JetBrains Mono', monospace;
+      --font-heading: 'Space Grotesk', sans-serif;
+    }
+    body { padding-top: 80px; }
+    .space-container { max-width: 900px; margin: 0 auto; padding: 0 20px 100px; }
+    .space-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 32px; gap: 20px; }
+    .space-title { display: flex; align-items: flex-start; gap: 16px; }
+    .space-title h1 { font-size: 1.8rem; color: var(--text); font-family: var(--font-heading); margin: 0; }
+    .quota-section { min-width: 200px; }
+    .quota-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .quota-label { font-size: 0.75rem; color: var(--text-muted); font-family: var(--font-mono); }
+    .quota-bar { background: #1a1a28; border-radius: 10px; height: 12px; width: 100%; overflow: hidden; box-shadow: inset 0 1px 3px rgba(0,0,0,0.3); }
+    .quota-fill {
+      height: 100%;
+      border-radius: 10px;
+      background: linear-gradient(90deg, #00ff88 0%, #00dd77 50%, #00bb66 100%);
+      box-shadow: 0 0 8px rgba(0, 255, 136, 0.4);
+      transition: width 0.4s ease;
+      min-width: 2px;
+    }
+    .quota-fill.warning {
+      background: linear-gradient(90deg, #ffa500 0%, #ff8c00 50%, #ff7a00 100%);
+      box-shadow: 0 0 8px rgba(255, 165, 0, 0.4);
+    }
+    .quota-fill.danger {
+      background: linear-gradient(90deg, #ff4757 0%, #ff3344 50%, #ff2222 100%);
+      box-shadow: 0 0 8px rgba(255, 71, 87, 0.4);
+    }
+    .quota-text { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--text-muted); margin-top: 4px; font-family: var(--font-mono); }
+    .quota-used { color: var(--primary); }
+    .quota-remaining { color: var(--text-muted); }
+    .upload-zone { border: 2px dashed var(--border); border-radius: 12px; padding: 40px; text-align: center; cursor: pointer; transition: all 0.2s; margin-bottom: 24px; }
+    .upload-zone:hover { border-color: var(--primary); background: rgba(0, 255, 136, 0.05); }
+    .upload-zone.dragover { border-color: var(--primary); background: rgba(0, 255, 136, 0.1); }
+    .upload-icon { font-size: 2rem; margin-bottom: 12px; }
+    .upload-zone input { display: none; }
+    .file-list { background: var(--surface); border-radius: 12px; overflow: hidden; }
+    .file-item { display: flex; align-items: center; padding: 16px; border-bottom: 1px solid var(--border); gap: 12px; }
+    .file-item:last-child { border-bottom: none; }
+    .file-icon { font-size: 1.5rem; width: 40px; text-align: center; }
+    .file-info { flex: 1; min-width: 0; }
+    .file-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .file-meta { font-size: 0.8rem; color: var(--text-muted); display: flex; gap: 12px; margin-top: 4px; }
+    .file-actions { display: flex; gap: 8px; }
+    .file-btn { background: none; border: 1px solid var(--border); padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 0.85rem; transition: all 0.2s; color: var(--text); }
+    .file-btn:hover { background: var(--primary); color: var(--bg); border-color: var(--primary); }
+    .file-btn.delete:hover { background: var(--error); border-color: var(--error); }
+    .copy-link { background: none; border: 1px solid var(--border); padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 0.85rem; transition: all 0.2s; color: var(--text); }
+    .copy-link:hover { background: var(--primary); color: var(--bg); border-color: var(--primary); }
+    .copy-link.copied { background: var(--primary); color: var(--bg); border-color: var(--primary); }
+    .empty-state { text-align: center; padding: 60px 20px; color: var(--text-muted); }
+    .empty-state-icon { font-size: 3rem; margin-bottom: 16px; }
+    .back-link { color: var(--primary); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; margin-bottom: 20px; }
+    .back-link:hover { text-decoration: underline; }
+    .upload-progress { background: var(--surface); border-radius: 8px; padding: 12px; margin-bottom: 16px; display: none; }
+    .upload-progress.active { display: block; }
+    .progress-bar { height: 4px; background: var(--border); border-radius: 4px; overflow: hidden; margin-top: 8px; }
+    .progress-fill { height: 100%; background: var(--primary); transition: width 0.2s; }
+    .progress-text { font-size: 0.85rem; color: var(--text-muted); }
+    .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); padding: 12px 24px; background: var(--surface); border: 1px solid var(--primary); border-radius: var(--radius); z-index: 1000; animation: fadeInUp 0.3s; }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="header-content">
+      <a href="/" class="logo">
+        <span class="logo-icon">🔗</span>
+        <span class="logo-text">BLNQ</span>
+        <span class="logo-org">.ORG</span>
+      </a>
+      <nav class="nav">
+        <a href="/" class="back-link" style="color: var(--primary);">
+          <span>←</span> Back to Home
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="space-container">
+    <div class="space-header">
+      <div class="space-title">
+        <span style="font-size: 2rem;">📦</span>
+        <div>
+          <h1>My 1GB FREE AI Space</h1>
+          <div class="quota-section">
+          <div class="quota-header">
+            <span class="quota-label">Storage Used</span>
+            <span class="quota-label" id="quota-percent" style="color: var(--primary);">0%</span>
+          </div>
+          <div class="quota-bar">
+            <div class="quota-fill" id="quota-fill" style="width: 0%;"></div>
+          </div>
+          <div class="quota-text">
+            <span id="quota-used" class="quota-used">0 B</span>
+            <span id="quota-remaining" class="quota-remaining">1 GB free</span>
+          </div>
+        </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="upload-progress" id="upload-progress">
+      <div class="progress-text" id="progress-text">Uploading...</div>
+      <div class="progress-bar">
+        <div class="progress-fill" id="progress-fill" style="width: 0%;"></div>
+      </div>
+    </div>
+
+    <div class="upload-zone" id="upload-zone">
+      <div class="upload-icon">📤</div>
+      <div style="font-size: 1.1rem; font-weight: 500;">Drop files here or click to upload</div>
+      <div style="color: var(--text-muted); font-size: 0.85rem; margin-top: 8px;">Max 1GB per file, files expire after 168 hours</div>
+      <input type="file" id="file-input" multiple>
+    </div>
+
+    <div class="file-list" id="file-list">
+      <div class="empty-state">
+        <div class="empty-state-icon">📁</div>
+        <p>No files uploaded yet</p>
+        <p style="font-size: 0.9rem; margin-top: 8px;">Upload your first file to get started</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const QUOTA_LIMIT = 1024 * 1024 * 1024; // 1GB
+    let usedBytes = 0;
+
+    function formatBytes(bytes) {
+      if (bytes === 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+    }
+
+    function showToast(message) {
+      const toast = document.createElement('div');
+      toast.className = 'toast';
+      toast.textContent = message;
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), 3000);
+    }
+
+    async function loadFiles() {
+      try {
+        const res = await fetch('/api/quick/status');
+        const data = await res.json();
+
+        usedBytes = data.used || 0;
+        const remaining = (data.remaining || QUOTA_LIMIT);
+        const usedPercent = Math.min((usedBytes / QUOTA_LIMIT) * 100, 100);
+
+        const quotaFill = document.getElementById('quota-fill');
+        quotaFill.style.width = usedPercent + '%';
+
+        // Color based on usage
+        quotaFill.classList.remove('warning', 'danger');
+        if (usedPercent > 90) {
+          quotaFill.classList.add('danger');
+          document.getElementById('quota-percent').style.color = '#ff4757';
+        } else if (usedPercent > 70) {
+          quotaFill.classList.add('warning');
+          document.getElementById('quota-percent').style.color = '#ffa500';
+        } else {
+          document.getElementById('quota-percent').style.color = '#00ff88';
+        }
+
+        document.getElementById('quota-percent').textContent = Math.round(usedPercent) + '%';
+        document.getElementById('quota-used').textContent = formatBytes(usedBytes);
+        document.getElementById('quota-remaining').textContent = formatBytes(remaining) + ' free';
+
+        const fileList = document.getElementById('file-list');
+
+        if (!data.files || data.files.length === 0) {
+          fileList.innerHTML = `
+            <div class="empty-state">
+              <div class="empty-state-icon">📁</div>
+              <p>No files uploaded yet</p>
+              <p style="font-size: 0.9rem; margin-top: 8px;">Upload your first file to get started</p>
+            </div>
+          `;
+          return;
+        }
+
+        fileList.innerHTML = data.files.map(f => {
+          const created = new Date(f.created);
+          const expires = new Date(f.expires);
+          const isExpired = expires < new Date();
+
+          return `
+            <div class="file-item">
+              <div class="file-icon">${getFileIcon(f.filename)}</div>
+              <div class="file-info">
+                <div class="file-name">${escapeHtml(f.filename)}</div>
+                <div class="file-meta">
+                  <span>${formatBytes(f.size)}</span>
+                  <span>Created ${formatTimeAgo(created)}</span>
+                  <span style="color: ${isExpired ? 'var(--error)' : 'var(--primary)'}">
+                    ${isExpired ? 'Expired' : 'Expires ' + formatTimeAgo(expires)}
+                  </span>
+                </div>
+              </div>
+              <div class="file-actions">
+                <button class="copy-link" onclick="copyLink('${f.url}')">📋 Copy Link</button>
+                <button class="file-btn" onclick="window.open('${f.url}', '_blank')">👁️ View</button>
+                <button class="file-btn delete" onclick="deleteFile('${f.id}')">🗑️ Delete</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (e) {
+        console.error('Failed to load files:', e);
+        showToast('Failed to load files');
+      }
+    }
+
+    function getFileIcon(filename) {
+      const ext = filename.split('.').pop().toLowerCase();
+      const icons = {
+        'md': '📝', 'txt': '📄', 'json': '📋', 'js': '📜', 'py': '🐍',
+        'html': '🌐', 'css': '🎨', 'csv': '📊', 'xml': '📰',
+        'png': '🖼️', 'jpg': '🖼️', 'gif': '🖼️', 'svg': '🖼️',
+        'mp3': '🎵', 'mp4': '🎬', 'pdf': '📕', 'zip': '📦'
+      };
+      return icons[ext] || '📄';
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    function formatTimeAgo(date) {
+      const now = new Date();
+      const seconds = Math.floor((now - date) / 1000);
+      if (seconds < 60) return 'just now';
+      if (seconds < 3600) return Math.floor(seconds / 60) + 'm ago';
+      if (seconds < 86400) return Math.floor(seconds / 3600) + 'h ago';
+      return Math.floor(seconds / 86400) + 'd ago';
+    }
+
+    function copyLink(url) {
+      const fullUrl = window.location.origin + url;
+      navigator.clipboard.writeText(fullUrl).then(() => {
+        showToast('Link copied to clipboard!');
+      });
+    }
+
+    async function deleteFile(id) {
+      if (!confirm('Delete this file?')) return;
+
+      try {
+        const res = await fetch(`/api/quick/file/${id}`, { method: 'DELETE' });
+        if (res.ok) {
+          showToast('File deleted');
+          loadFiles();
+        } else {
+          showToast('Delete failed');
+        }
+      } catch (e) {
+        showToast('Delete failed');
+      }
+    }
+
+    async function uploadFile(file) {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const progressEl = document.getElementById('upload-progress');
+      const progressText = document.getElementById('progress-text');
+      const progressFill = document.getElementById('progress-fill');
+
+      progressEl.classList.add('active');
+      progressText.textContent = `Uploading ${file.name}...`;
+      progressFill.style.width = '0%';
+
+      try {
+        const xhr = new XMLHttpRequest();
+
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable) {
+            const percent = (e.loaded / e.total) * 100;
+            progressFill.style.width = percent + '%';
+            progressText.textContent = `Uploading ${file.name}... ${Math.round(percent)}%`;
+          }
+        };
+
+        const res = await new Promise((resolve, reject) => {
+          xhr.open('POST', '/api/quick/quick');
+          xhr.onload = () => resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, json: () => JSON.parse(xhr.responseText) });
+          xhr.onerror = () => reject(new Error('Network error'));
+          xhr.send(formData);
+        });
+
+        if (res.ok) {
+          const data = res.json();
+          showToast(`${file.name} uploaded successfully!`);
+          loadFiles();
+        } else {
+          const data = res.json();
+          showToast(data.error || 'Upload failed');
+        }
+      } catch (e) {
+        showToast('Upload failed: ' + e.message);
+      }
+
+      progressEl.classList.remove('active');
+    }
+
+    // Upload zone handling
+    const uploadZone = document.getElementById('upload-zone');
+    const fileInput = document.getElementById('file-input');
+
+    uploadZone.addEventListener('click', () => fileInput.click());
+
+    uploadZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      uploadZone.classList.add('dragover');
+    });
+
+    uploadZone.addEventListener('dragleave', () => {
+      uploadZone.classList.remove('dragover');
+    });
+
+    uploadZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      uploadZone.classList.remove('dragover');
+      const files = e.dataTransfer.files;
+      handleFiles(files);
+    });
+
+    fileInput.addEventListener('change', (e) => {
+      handleFiles(e.target.files);
+    });
+
+    function handleFiles(files) {
+      for (const file of files) {
+        if (file.size > QUOTA_LIMIT) {
+          showToast(`${file.name} is too large (max 1GB)`);
+          continue;
+        }
+        if (usedBytes + file.size > QUOTA_LIMIT) {
+          showToast(`Not enough quota for ${file.name}`);
+          continue;
+        }
+        uploadFile(file);
+      }
+    }
+
+    // Load files on page load
+    loadFiles();
+  </script>
+  <script>
+    initGeoInfo();
+    async function initGeoInfo() {
+      try {
+        const res = await fetch('https://get.geojs.io/v1/ip/geo.json');
+        if (res.ok) {
+          const geo = await res.json();
+          const ipEl = document.getElementById('geo-ip');
+          const locEl = document.getElementById('geo-location');
+          if (ipEl) ipEl.textContent = `IP: ${geo.ip}`;
+          if (locEl) {
+            const parts = [geo.city, geo.region, geo.country].filter(Boolean);
+            if (parts.length > 0) locEl.textContent = ` | ${parts.join(', ')}`;
+          }
+          return;
+        }
+      } catch (e) {}
+      try {
+        const res = await fetch('/api/geo');
+        const geo = await res.json();
+        const ipEl = document.getElementById('geo-ip');
+        const locEl = document.getElementById('geo-location');
+        if (ipEl && geo.ip !== '(unknown)') ipEl.textContent = `IP: ${geo.ip}`;
+        if (locEl && geo.city) {
+          const parts = [geo.city, geo.region, geo.country].filter(Boolean);
+          if (parts.length > 0) locEl.textContent = ` | ${parts.join(', ')}`;
+        }
+      } catch (e) {}
+    }
+  </script>
+  <div id="geo-info" class="geo-info" style="position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); font-size: 0.75rem; color: var(--text-muted); font-family: var(--font-mono); z-index: 100;">
+    <span id="geo-ip"></span>
+    <span id="geo-location"></span>
+  </div>
+</body>
+</html>
