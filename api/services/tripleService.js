@@ -248,6 +248,7 @@ async function queueAiAnalysis(file, fileType) {
 }
 
 module.exports = {
+  query,
   generateMetadataTriples,
   saveTriples,
   getTriplesForFile,
