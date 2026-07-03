@@ -162,8 +162,10 @@ router.post('/upload', requireAuth, upload.single('file'), async (req, res) => {
     res.json({ success: true, file: result.rows[0] });
   } catch (err) {
     console.error('Upload error:', err);
-    // Only delete file if DB insert failed - not if triples failed
-    // File is already recorded in DB at this point if we passed the inner try
+    // Delete uploaded file if DB insert failed
+    if (req.file && fs.existsSync(req.file.path)) {
+        fs.unlinkSync(req.file.path);
+    }
     res.status(500).json({ error: 'Upload failed' });
   }
 });
