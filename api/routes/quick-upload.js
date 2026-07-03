@@ -90,19 +90,23 @@ router.post('/', upload.single('file'), async (req, res) => {
 
   const id = await recordUpload(ip, req.file.filename, fileSize, req.file.originalname);
 
-    // Generate metadata triples
-    const ipHash = crypto.createHash('sha256').update(ip).digest('hex').substring(0, 16);
-    const fileRecord = {
-      id: id,
-      filename: req.file.filename,
-      original_name: req.file.originalname,
-      size_bytes: fileSize,
-      username: ipHash,
-      created_at: new Date(),
-      is_public: false
-    };
-    const metadataTriples = generateMetadataTriples(fileRecord, 'quick_upload');
-    await saveTriples(metadataTriples);
+    // Generate metadata triples - don't fail upload if this fails
+    try {
+      const ipHash = crypto.createHash('sha256').update(ip).digest('hex').substring(0, 16);
+      const fileRecord = {
+        id: id,
+        filename: req.file.filename,
+        original_name: req.file.originalname,
+        size_bytes: fileSize,
+        username: ipHash,
+        created_at: new Date(),
+        is_public: false
+      };
+      const metadataTriples = generateMetadataTriples(fileRecord, 'quick_upload');
+      await saveTriples(metadataTriples);
+    } catch (err) {
+      console.error('[quick-upload] Failed to generate triples:', err.message);
+    }
 
     const expiresAt = new Date(Date.now() + MAX_UPLOAD_HOURS * 60 * 60 * 1000);
 

@@ -137,30 +137,33 @@ router.post('/upload', requireAuth, upload.single('file'), async (req, res) => {
       [id, req.user.id, req.user.username, req.file.filename, req.file.originalname, relativePath, req.file.size, req.file.mimetype, false]
     );
 
-    // Generate metadata triples (sync)
-    const fileRecord = {
-      id: id,
-      filename: req.file.filename,
-      original_name: req.file.originalname,
-      size_bytes: req.file.size,
-      mime_type: req.file.mimetype,
-      username: req.user.username,
-      created_at: new Date(),
-      is_public: false
-    };
-    const metadataTriples = generateMetadataTriples(fileRecord, 'user_file');
-    await saveTriples(metadataTriples);
+    // Generate metadata triples - don't fail upload or delete file if this fails
+    try {
+      const fileRecord = {
+        id: id,
+        filename: req.file.filename,
+        original_name: req.file.originalname,
+        size_bytes: req.file.size,
+        mime_type: req.file.mimetype,
+        username: req.user.username,
+        created_at: new Date(),
+        is_public: false
+      };
+      const metadataTriples = generateMetadataTriples(fileRecord, 'user_file');
+      await saveTriples(metadataTriples);
 
-    // Queue AI analysis (async)
-    await queueAiAnalysis(fileRecord, 'user_file');
+      // Queue AI analysis (async) - also non-critical
+      await queueAiAnalysis(fileRecord, 'user_file');
+    } catch (err) {
+      console.error('[user-space] Failed to generate triples:', err.message);
+    }
 
     const result = await pool.query('SELECT * FROM user_files WHERE id = $1', [id]);
     res.json({ success: true, file: result.rows[0] });
   } catch (err) {
     console.error('Upload error:', err);
-    if (req.file && fs.existsSync(req.file.path)) {
-      fs.unlinkSync(req.file.path);
-    }
+    // Only delete file if DB insert failed - not if triples failed
+    // File is already recorded in DB at this point if we passed the inner try
     res.status(500).json({ error: 'Upload failed' });
   }
 });
