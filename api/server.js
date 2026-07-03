@@ -13,6 +13,7 @@ const { Pool } = require('pg');
 const quickUploadRouter = require('./routes/quick-upload');
 const userSpaceRouter = require('./routes/user-space');
 const { router: graphRouter, findFileConnections } = require('./routes/graph');
+const triplesRouter = require('./routes/triples');
 
 const app = express();
 const PORT = process.env.PORT || 3099;
@@ -247,6 +248,7 @@ app.use('/api', (req, res, next) => {
 
 app.use('/api/space', userSpaceRouter);
 app.use('/api/graph', graphRouter);
+app.use('/api/triples', triplesRouter);
 
 passport.serializeUser((user, done) => done(null, user.id));
 passport.deserializeUser(async (id, done) => {
