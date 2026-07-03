@@ -197,6 +197,31 @@ async function initDb() {
     )
   `);
 
+  // Semantic triples table for file facts
+  await query(`
+    CREATE TABLE IF NOT EXISTS semantic_triples (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      file_id VARCHAR(255) NOT NULL,
+      file_type VARCHAR(50) NOT NULL,
+      subject TEXT NOT NULL,
+      predicate TEXT NOT NULL,
+      object TEXT NOT NULL,
+      source VARCHAR(20) NOT NULL,
+      confidence FLOAT,
+      triple_type VARCHAR(50),
+      created_at TIMESTAMP DEFAULT NOW(),
+      UNIQUE(file_id, subject, predicate, object, source)
+    )
+  `);
+
+  // Add indexes if they don't exist
+  try {
+    await query(`CREATE INDEX IF NOT EXISTS idx_triples_file_id ON semantic_triples(file_id)`);
+    await query(`CREATE INDEX IF NOT EXISTS idx_triples_subject ON semantic_triples(subject)`);
+    await query(`CREATE INDEX IF NOT EXISTS idx_triples_object ON semantic_triples(object)`);
+    await query(`CREATE INDEX IF NOT EXISTS idx_triples_type ON semantic_triples(triple_type)`);
+  } catch (e) { /* ignore */ }
+
   console.log('Database initialized');
 }
 
