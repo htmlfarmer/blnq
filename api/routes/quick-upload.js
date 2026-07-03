@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { Pool } = require('pg');
+const { generateMetadataTriples, saveTriples } = require('../services/tripleService');
 
 const router = express.Router();
 
@@ -88,7 +89,22 @@ router.post('/', upload.single('file'), async (req, res) => {
   }
 
   const id = await recordUpload(ip, req.file.filename, fileSize, req.file.originalname);
-  const expiresAt = new Date(Date.now() + MAX_UPLOAD_HOURS * 60 * 60 * 1000);
+
+    // Generate metadata triples
+    const ipHash = crypto.createHash('sha256').update(ip).digest('hex').substring(0, 16);
+    const fileRecord = {
+      id: id,
+      filename: req.file.filename,
+      original_name: req.file.originalname,
+      size_bytes: fileSize,
+      username: ipHash,
+      created_at: new Date(),
+      is_public: false
+    };
+    const metadataTriples = generateMetadataTriples(fileRecord, 'quick_upload');
+    await saveTriples(metadataTriples);
+
+    const expiresAt = new Date(Date.now() + MAX_UPLOAD_HOURS * 60 * 60 * 1000);
 
   res.json({
     success: true,

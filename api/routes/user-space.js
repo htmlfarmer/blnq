@@ -5,6 +5,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { Pool } = require('pg');
 const pdf = require('pdf-parse');
+const { generateMetadataTriples, saveTriples, queueAiAnalysis } = require('../services/tripleService');
 
 const router = express.Router();
 
@@ -135,6 +136,24 @@ router.post('/upload', requireAuth, upload.single('file'), async (req, res) => {
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [id, req.user.id, req.user.username, req.file.filename, req.file.originalname, relativePath, req.file.size, req.file.mimetype, false]
     );
+
+    // Generate metadata triples (sync)
+    const fileRecord = {
+      id: id,
+      filename: req.file.filename,
+      original_name: req.file.originalname,
+      size_bytes: req.file.size,
+      mime_type: req.file.mimetype,
+      username: req.user.username,
+      created_at: new Date(),
+      is_public: false
+    };
+    const metadataTriples = generateMetadataTriples(fileRecord, 'user_file');
+    await saveTriples(metadataTriples);
+
+    // Queue AI analysis (async)
+    await queueAiAnalysis(fileRecord, 'user_file');
+
     const result = await pool.query('SELECT * FROM user_files WHERE id = $1', [id]);
     res.json({ success: true, file: result.rows[0] });
   } catch (err) {
