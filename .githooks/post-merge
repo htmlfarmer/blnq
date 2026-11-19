@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# .githooks/post-merge — chains the machine-wide hook from `helpz guard`
+# (trustz reminder after pulls). See .githooks/pre-push for why chaining
+# is necessary: core.hooksPath=.githooks replaces ~/.git-hooks here.
+set -uo pipefail
+if [[ -x "$HOME/.git-hooks/post-merge" ]]; then
+    exec "$HOME/.git-hooks/post-merge"
+fi
+exit 0

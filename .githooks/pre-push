@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# .githooks/pre-push — chains the machine-wide guard from `helpz guard`.
+# (core.hooksPath=.githooks replaces ~/.git-hooks for this repo, so every
+# machine hook must be re-chained here or this repo silently loses it.)
+set -uo pipefail
+if [[ -x "$HOME/.git-hooks/pre-push" ]]; then
+    exec "$HOME/.git-hooks/pre-push"
+fi
+exit 0

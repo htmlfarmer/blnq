@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# .githooks/pre-commit — test gate for this repo.
+#
+# Why this exists: v0.6.6 shipped an unescaped `%` in an argparse help string.
+# Nothing ran the test suite before it went live, and every `blnq` command on
+# Python 3.14 died in build_parser(). This hook makes "did you run the tests
+# for what you touched?" impossible to forget.
+#
+# Wiring: this repo sets `core.hooksPath=.githooks` (repo-local), which
+# OVERRIDES the machine-wide ~/.git-hooks from `helpz guard`. So this hook
+# chains to the machine guard first — secret scanning still runs — then runs
+# the repo's own test gate. The machine hooks are invoked by path, so
+# `helpz guard` regenerating them stays in sync automatically.
+#
+# Bypass once (documented, not hidden):  git commit --no-verify
+set -uo pipefail
+
+REPO="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+cd "$REPO" || exit 0
+
+# 1. machine-wide secret/personal-file guard (helpz guard) — first, always
+if [[ -x "$HOME/.git-hooks/pre-commit" ]]; then
+    "$HOME/.git-hooks/pre-commit" || exit $?
+fi
+
+# 2. this repo's test gate
+#    Only FAST tests, only for what is STAGED: a commit gate that takes a
+#    minute gets bypassed, and an bypassed gate is worse than none. Services
+#    (hub/db/browser) are deliberately excluded — they are not up at commit
+#    time; `scripts/tests-for.sh --changed` covers those before you push.
+if [[ -x "$REPO/scripts/tests-for.sh" ]]; then
+    "$REPO/scripts/tests-for.sh" --run --staged || exit $?
+fi
+
+exit 0
