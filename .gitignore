@@ -1,0 +1,47 @@
+# local secrets & generated state — never commit
+api/.secrets.key
+api/lib/.keepalive/
+api/node_modules/
+artifacts/
+*.log
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+env/
+.env
+*.bak
+*.new
+*.bad
+
+# ── signing keys ────────────────────────────────────────────────────────
+# The hub's Ed25519 validator seed (api/.keys/attest-seed) derives every
+# validator principal id. Publishing it would let anyone forge "an AI said this
+# script is safe" — the entire trust layer in one file. Never tracked, never
+# published. (The directory is 0700 root:root, which only LOOKS like protection.)
+api/.keys/
+
+# ── real people's data ──────────────────────────────────────────────────
+# Anonymous + personal uploads: resumes, profiles, PDFs. The web server refuses
+# to serve these; a public repo must not either.
+space/anonymous/
+uploads/
+
+# ── server-specific config ──────────────────────────────────────────────
+# Environment-specific (origin IP, ports) — set on the host, not in the repo.
+api/.p2p.json
+
+# ── ops / agent notes (mirrors the Caddyfile @private deny-list) ────────
+# If the site itself refuses to serve a file to visitors, a public repository
+# should not serve it either. These carry internal hosts, ports and layout for
+# every vhost on this box, not just blnq.
+WEB_INFRASTRUCTURE.md
+config.json
+link_check_results.json
+AGENTS.md
+CLAUDE.md
+SITE-NOTES.md
+PORTMAP.md
+CLI-README-NOTES.md
+DOCKER_QUICKREF.md
+MINIMAX_M2_GUIDE.md
