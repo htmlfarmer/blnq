@@ -1,5 +1,24 @@
 const express = require('express');
 const router = express.Router();
+
+function requireAuth(req, res, next) {
+  if (req.user) return next();
+  res.status(401).json({ error: 'Authentication required' });
+}
+
+// Resolve whether the caller owns the file a triple set belongs to.
+// Triple file_ids are stored as `file_<user_files.id>` (user space) or
+// `file_<quick_uploads.id>` (anonymous uploads).
+async function ownsFile(req, fileId) {
+  const { query } = require('../lib/config');
+  const bare = String(fileId).replace(/^file_/, '');
+  const uf = await query('SELECT user_id FROM user_files WHERE id = $1', [bare]);
+  if (uf.rows.length) return uf.rows[0].user_id === (req.user && req.user.id);
+  const qu = await query('SELECT ip_address FROM quick_uploads WHERE id = $1', [bare]);
+  if (qu.rows.length) return qu.rows[0].ip_address === req.ip;
+  return false;
+}
+
 const {
   getTriplesForFile,
   searchTriples,
@@ -19,7 +38,7 @@ router.get('/file/:fileId', async (req, res) => {
     });
   } catch (err) {
     console.error('Error getting triples:', err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to load triples' });
   }
 });
 
@@ -34,7 +53,7 @@ router.get('/search', async (req, res) => {
     res.json({ triples, count: triples.length });
   } catch (err) {
     console.error('Error searching triples:', err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to search triples' });
   }
 });
 
@@ -49,11 +68,14 @@ router.get('/stats', async (req, res) => {
   }
 });
 
-// POST /api/triples/generate/:fileId - Manually trigger AI generation
-router.post('/generate/:fileId', async (req, res) => {
+// POST /api/triples/generate/:fileId - Manually trigger AI generation (owner only)
+router.post('/generate/:fileId', requireAuth, async (req, res) => {
   try {
     const { fileId } = req.params;
-    const { fileType = 'user_file' } = req.body;
+    const { fileType = 'user_file' } = req.body || {};
+    if (!(await ownsFile(req, fileId))) {
+      return res.status(403).json({ error: 'Not your file' });
+    }
 
     // Get file info from database
     let file;
@@ -79,19 +101,22 @@ router.post('/generate/:fileId', async (req, res) => {
     res.json({ message: 'AI analysis queued', fileId, fileType });
   } catch (err) {
     console.error('Error generating triples:', err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to generate triples' });
   }
 });
 
-// DELETE /api/triples/file/:fileId - Clear triples for a file
-router.delete('/file/:fileId', async (req, res) => {
+// DELETE /api/triples/file/:fileId - Clear triples for a file (owner only)
+router.delete('/file/:fileId', requireAuth, async (req, res) => {
   try {
     const { fileId } = req.params;
+    if (!(await ownsFile(req, fileId))) {
+      return res.status(403).json({ error: 'Not your file' });
+    }
     await deleteTriplesForFile(fileId);
     res.json({ message: 'Triples deleted', fileId });
   } catch (err) {
     console.error('Error deleting triples:', err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Failed to delete triples' });
   }
 });
 

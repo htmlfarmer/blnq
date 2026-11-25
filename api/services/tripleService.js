@@ -1,23 +1,4 @@
-const { Pool } = require('pg');
-
-const pool = new Pool({
-  host: process.env.PG_HOST || 'localhost',
-  port: process.env.PG_PORT || 5432,
-  database: process.env.PG_DATABASE || 'postgres',
-  user: process.env.PG_USER || 'postgres',
-  password: process.env.PG_PASSWORD || 'postgres'
-});
-
-/**
- * Reusable query helper
- * @param {string} text - SQL query text
- * @param {Array} params - Query parameters
- * @returns {Promise<Object>} Query result
- */
-async function query(text, params) {
-  const result = await pool.query(text, params);
-  return result;
-}
+const { query } = require('../lib/config');
 
 /**
  * Generate metadata triples for a file

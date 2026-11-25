@@ -2,6 +2,13 @@ const express = require('express');
 const router = express.Router();
 
 const {
+  query,
+  asyncHandler,
+  ApiError,
+  isProduction
+} = require('../lib/config');
+
+const {
   ENTITY_TYPES,
   NODE_COLORS,
   getGraph,
@@ -13,6 +20,7 @@ const {
   saveStudyEntities,
   getStudyEntities
 } = require('../services/graphService');
+const { getTriplesForFile } = require('../services/tripleService');
 
 // 1. GET /api/graph (main endpoint)
 router.get('/', async (req, res) => {
@@ -51,6 +59,17 @@ router.get('/node/:id', async (req, res) => {
 
     if (!node) {
       return res.status(404).json({ error: 'Node not found' });
+    }
+
+    // Include triples for file nodes
+    if (node && node.type === 'file') {
+      try {
+        const { triples, counts } = await getTriplesForFile(node.id);
+        node.triples = triples;
+        node.tripleCounts = counts;
+      } catch (err) {
+        console.error('Error loading triples for node:', err);
+      }
     }
 
     const edges = await getNodeEdges(id);
@@ -157,10 +176,19 @@ router.get('/tree/:id', async (req, res) => {
   }
 });
 
-// 7. POST /api/graph/relate - Create a custom relationship
-router.post('/relate', async (req, res) => {
+function requireAuth(req, res, next) {
+  if (req.user) return next();
+  res.status(401).json({ error: 'Authentication required' });
+}
+
+// 7. POST /api/graph/relate - Create a custom relationship (authenticated)
+router.post('/relate', requireAuth, async (req, res) => {
   try {
-    const { source, target, type } = req.body;
+    const { source, target, type } = req.body || {};
+    if (typeof source !== 'string' || typeof target !== 'string' ||
+        source.length > 255 || target.length > 255) {
+      return res.status(400).json({ error: 'source and target must be strings <= 255 chars' });
+    }
 
     if (!source || !target || !type) {
       return res.status(400).json({ error: 'source, target, and type are required' });
@@ -209,11 +237,14 @@ router.get('/related/:nodeId', async (req, res) => {
 });
 
 // POST /api/graph/study-entities — save AI-extracted entities from a study
-router.post('/study-entities', async (req, res) => {
+router.post('/study-entities', requireAuth, async (req, res) => {
   try {
-    const { fileId, fileName, username, entities } = req.body;
+    const { fileId, fileName, username, entities } = req.body || {};
     if (!fileId || !entities || !Array.isArray(entities)) {
       return res.status(400).json({ error: 'fileId and entities array required' });
+    }
+    if (entities.length > 100) {
+      return res.status(400).json({ error: 'too many entities (max 100)' });
     }
 
     const results = await saveStudyEntities({ fileId, fileName, username, entities });
@@ -247,7 +278,7 @@ async function findFileConnections(fileId, newEntities) {
   try {
     // Get existing file entities from graph_relations
     // Query for both old format (qu_*) and new format (file_qu_*)
-    const existingFilesResult = await pool.query(`
+    const existingFilesResult = await query(`
       SELECT DISTINCT ON (source_id)
         source_id as file_id,
         target_id as entity_id,
@@ -298,7 +329,7 @@ async function findFileConnections(fileId, newEntities) {
     if (connections.length > 0) {
       for (const conn of connections) {
         const edgeId = `edge_${sourceNodeId}_${conn.targetId}`;
-        await pool.query(`
+        await query(`
           INSERT INTO graph_relations (id, source_id, target_id, relationship_type, created_by)
           VALUES ($1, $2, $3, $4, $5)
           ON CONFLICT (source_id, target_id, relationship_type) DO NOTHING

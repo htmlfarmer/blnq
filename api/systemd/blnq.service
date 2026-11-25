@@ -1,0 +1,28 @@
+[Unit]
+Description=BLNQ API + hub (distributed compute collective)
+Documentation=https://blnq.org
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/var/www/vhosts/blnq.org/public_html/api
+EnvironmentFile=/etc/default/blnq-api
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=5
+
+# hardening
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/var/www/vhosts/blnq.org/public_html
+PrivateTmp=false
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=blnq
+
+[Install]
+WantedBy=multi-user.target

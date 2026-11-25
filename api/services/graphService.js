@@ -1,18 +1,31 @@
-const { Pool } = require('pg');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { query, SPACE_DIR } = require('../lib/config');
 
-const SPACE_DIR = '/var/www/vhosts/blnq.org/public_html/space';
+// Simple filesystem cache to avoid repeated directory scans
+const fsCache = {
+  data: null,
+  timestamp: 0,
+  ttl: 30000 // 30 seconds TTL
+};
 
-// Pool configuration (note: fixed port typo from '5432' to 5432)
-const pool = new Pool({
-  host: process.env.PG_HOST || 'localhost',
-  port: process.env.PG_PORT || 5432,
-  database: process.env.PG_DATABASE || 'postgres',
-  user: process.env.PG_USER || 'postgres',
-  password: process.env.PG_PASSWORD || 'postgres'
-});
+function getFsCache() {
+  if (fsCache.data && Date.now() - fsCache.timestamp < fsCache.ttl) {
+    return fsCache.data;
+  }
+  return null;
+}
+
+function setFsCache(data) {
+  fsCache.data = data;
+  fsCache.timestamp = Date.now();
+}
+
+function invalidateFsCache() {
+  fsCache.data = null;
+  fsCache.timestamp = 0;
+}
 
 // Entity types
 const ENTITY_TYPES = {
@@ -50,14 +63,18 @@ const RELATIONSHIP_TYPES = {
   DOWNVOTED: 'downvoted',
   REFERENCES: 'references',
   RELATED_TO: 'related_to',
-  SUGGESTS_CONNECTION: 'suggests_connection'
+  SUGGESTS_CONNECTION: 'suggests_connection',
+  CONTAINS_TOPIC: 'contains_topic',
+  TEACHES_SKILL: 'teaches_skill',
+  CONTAINS_ENTITY: 'contains_entity',
+  EXPRESSES_CONCEPT: 'expresses_concept'
 };
 
 // Node colors for visualization
 const NODE_COLORS = {
-  user: '#00ff88',      // green
+  user: '#FF6B6B',        // coral
   submission: '#a855f7', // purple
-  file: '#00e5ff',      // cyan
+  file: '#4ECDC4',       // teal
   ai_study: '#00b4d8',  // deep cyan
   question: '#fbbf24',  // amber
   answer: '#f97316',   // orange
@@ -66,7 +83,12 @@ const NODE_COLORS = {
   comment: '#8b5cf6',   // violet
   category: '#64748b',  // slate
   tag: '#475569',       // dark slate
-  ai_entity: '#a855f7'  // purple
+  ai_entity: '#a855f7', // purple
+  // AI entity subtypes
+  'ai_entity:skill': '#95E1D3',    // mint
+  'ai_entity:topic': '#F38181',    // salmon
+  'ai_entity:concept': '#AA96DA',  // lavender
+  'ai_entity:entity': '#FFD93D'    // golden
 };
 
 /**
@@ -100,8 +122,20 @@ function formatBytes(bytes) {
 
 // Get user nodes
 async function getUserNodes(limit = 500) {
-  const result = await pool.query(
-    'SELECT id, provider, email, name, avatar, created_at FROM users ORDER BY created_at DESC LIMIT $1',
+  // The graph is a PUBLIC endpoint: never select or emit contact details.
+  //
+  // Only surface accounts that actually OWN something the graph can draw.
+  // The unfiltered query returned 27 people of whom 25 were `spam7`, `test3`
+  // and `probe` — a signup form, not a network. Requiring an owned object is
+  // a rule about meaning rather than a list of names to block, so it keeps
+  // working as real users arrive and needs no maintenance.
+  const result = await query(
+    `SELECT DISTINCT u.id, u.provider, u.name, u.avatar, u.created_at
+       FROM users u
+      WHERE EXISTS (SELECT 1 FROM runs r WHERE r.created_by = u.id)
+         OR EXISTS (SELECT 1 FROM user_files f
+                     WHERE f.user_id = u.id AND f.is_public = true)
+      ORDER BY u.created_at DESC LIMIT $1`,
     [limit]
   );
   return result.rows.map(u => ({
@@ -111,8 +145,7 @@ async function getUserNodes(limit = 500) {
     subtitle: u.provider,
     metadata: {
       avatar: u.avatar,
-      provider: u.provider,
-      email: u.email
+      provider: u.provider
     },
     createdAt: u.created_at,
     updatedAt: u.created_at
@@ -124,7 +157,7 @@ async function getUserEdges() {
   const edges = [];
 
   // submitted_by: users -> submissions
-  const submissions = await pool.query(
+  const submissions = await query(
     'SELECT id, user_id FROM submissions WHERE user_id IS NOT NULL'
   );
   for (const s of submissions.rows) {
@@ -140,7 +173,7 @@ async function getUserEdges() {
   }
 
   // uploaded: users -> files
-  const files = await pool.query(
+  const files = await query(
     'SELECT id, user_id FROM user_files WHERE user_id IS NOT NULL'
   );
   for (const f of files.rows) {
@@ -156,7 +189,7 @@ async function getUserEdges() {
   }
 
   // edited: users -> edits
-  const edits = await pool.query(
+  const edits = await query(
     'SELECT id, user_id FROM edits WHERE user_id IS NOT NULL'
   );
   for (const e of edits.rows) {
@@ -172,7 +205,7 @@ async function getUserEdges() {
   }
 
   // approved/rejected: users -> submissions (via edit status)
-  const approvedEdits = await pool.query(
+  const approvedEdits = await query(
     "SELECT id, tool_id, user_id, status FROM edits WHERE status IN ('approved', 'rejected') AND tool_id IS NOT NULL"
   );
   for (const e of approvedEdits.rows) {
@@ -189,7 +222,7 @@ async function getUserEdges() {
   }
 
   // upvoted/downvoted: users -> submissions (via votes)
-  const votes = await pool.query(
+  const votes = await query(
     'SELECT user_id, submission_id, type FROM votes'
   );
   for (const v of votes.rows) {
@@ -210,7 +243,7 @@ async function getUserEdges() {
 
 // Get submission nodes
 async function getSubmissionNodes(limit = 500) {
-  const result = await pool.query(
+  const result = await query(
     'SELECT id, user_id, user_name, user_avatar, name, url, tagline, category, description, status, upvotes, downvotes, created_at FROM submissions ORDER BY created_at DESC LIMIT $1',
     [limit]
   );
@@ -235,7 +268,7 @@ async function getSubmissionNodes(limit = 500) {
 
 // Get category nodes
 async function getCategoryNodes() {
-  const result = await pool.query(
+  const result = await query(
     'SELECT DISTINCT category FROM submissions WHERE category IS NOT NULL AND category != \'\' ORDER BY category'
   );
   return result.rows.map(c => ({
@@ -252,9 +285,12 @@ async function getCategoryNodes() {
 }
 
 // Get same_category edges (connect submissions in the same category)
+// Optimized: limit edges per category to prevent O(n²) explosion
+const MAX_SAME_CATEGORY_EDGES_PER_CATEGORY = 20;
+
 async function getSameCategoryEdges() {
-  const result = await pool.query(
-    'SELECT id, category FROM submissions WHERE category IS NOT NULL AND category != \'\''
+  const result = await query(
+    'SELECT id, category FROM submissions WHERE category IS NOT NULL AND category != \'\' LIMIT 500'
   );
 
   const categoryGroups = {};
@@ -269,9 +305,12 @@ async function getSameCategoryEdges() {
   const edges = [];
   for (const cat of Object.keys(categoryGroups)) {
     const submissionIds = categoryGroups[cat];
-    // Connect all submissions in the same category
-    for (let i = 0; i < submissionIds.length; i++) {
-      for (let j = i + 1; j < submissionIds.length; j++) {
+    // Limit connections per category to prevent O(n²) edge explosion
+    // Only create edges for first N submissions in each category
+    const maxConnections = Math.min(submissionIds.length, MAX_SAME_CATEGORY_EDGES_PER_CATEGORY);
+    let edgeCount = 0;
+    for (let i = 0; i < submissionIds.length && edgeCount < maxConnections; i++) {
+      for (let j = i + 1; j < submissionIds.length && edgeCount < maxConnections; j++) {
         edges.push({
           id: makeEdgeId(
             makeNodeId(ENTITY_TYPES.SUBMISSION, submissionIds[i]),
@@ -283,6 +322,7 @@ async function getSameCategoryEdges() {
           type: RELATIONSHIP_TYPES.SAME_CATEGORY,
           weight: 0.2
         });
+        edgeCount++;
       }
     }
   }
@@ -290,31 +330,74 @@ async function getSameCategoryEdges() {
   return edges;
 }
 
-// Get file nodes
+// Get file nodes (includes both user_files and quick_uploads)
 async function getFileNodes(limit = 500) {
-  const result = await pool.query(
-    'SELECT id, user_id, username, filename, original_name, path, size_bytes, mime_type, is_public, created_at FROM user_files ORDER BY created_at DESC LIMIT $1',
+  const nodes = [];
+
+  // PUBLIC FILES ONLY. This is a public endpoint, and `is_public` existed on
+  // the column while nothing ever read it — so a private upload would have
+  // been rendered for anyone who asked. `path` is deliberately not selected:
+  // it is a server-side location and there is no reason to hand it out.
+  const userFiles = await query(
+    'SELECT id, user_id, username, filename, original_name, size_bytes, mime_type, is_public, created_at '
+    + 'FROM user_files WHERE is_public = true ORDER BY created_at DESC LIMIT $1',
     [limit]
   );
-  return result.rows.map(f => ({
-    id: makeNodeId(ENTITY_TYPES.FILE, f.id),
-    type: ENTITY_TYPES.FILE,
-    label: f.original_name || f.filename,
-    subtitle: formatBytes(f.size_bytes || 0),
-    metadata: {
-      username: f.username,
-      filename: f.filename,
-      mimeType: f.mime_type,
-      isPublic: f.is_public,
-      sizeBytes: f.size_bytes
-    },
-    createdAt: f.created_at,
-    updatedAt: f.created_at
-  }));
+  for (const f of userFiles.rows) {
+    nodes.push({
+      id: makeNodeId(ENTITY_TYPES.FILE, f.id),
+      type: ENTITY_TYPES.FILE,
+      label: f.original_name || f.filename,
+      subtitle: formatBytes(f.size_bytes || 0),
+      metadata: {
+        username: f.username,
+        filename: f.filename,
+        mimeType: f.mime_type,
+        isPublic: f.is_public,
+        sizeBytes: f.size_bytes,
+        source: 'user_files'
+      },
+      createdAt: f.created_at,
+      updatedAt: f.created_at
+    });
+  }
+
+  // Quick uploads are anonymous scratch files with a 7-day life. The uploader's
+  // IP was being put in `metadata.ipAddress`, which would have published
+  // someone's home address next to the name of their file. Never again.
+  const quickUploads = await query(
+    'SELECT id, filename, original_name, file_size, created_at, expires_at FROM quick_uploads WHERE expires_at > NOW() ORDER BY created_at DESC LIMIT $1',
+    [limit]
+  );
+  for (const q of quickUploads.rows) {
+    // Use file_<id> format to match how edges are stored
+    nodes.push({
+      id: `file_${q.id}`,
+      type: ENTITY_TYPES.FILE,
+      label: q.original_name || q.filename,
+      subtitle: formatBytes(q.file_size || 0),
+      metadata: {
+        username: 'anonymous',
+        filename: q.filename,
+        sizeBytes: q.file_size,
+        source: 'quick_uploads'
+      },
+      createdAt: q.created_at,
+      updatedAt: q.created_at
+    });
+  }
+
+  return nodes.slice(0, limit);
 }
 
-// Get AI study nodes by scanning space directory
+// Get AI study nodes by scanning space directory (with caching)
 async function getAIStudyNodes(limit = 200) {
+  // Check cache first
+  const cached = getFsCache();
+  if (cached) {
+    return cached.slice(0, limit);
+  }
+
   const nodes = [];
   const studiesDir = path.join(SPACE_DIR);
 
@@ -367,12 +450,15 @@ async function getAIStudyNodes(limit = 200) {
     console.error('Error scanning AI study files:', err);
   }
 
+  // Cache the result
+  setFsCache(nodes);
+
   return nodes;
 }
 
 // Get comment nodes (from study_posts)
 async function getCommentNodes(limit = 500) {
-  const result = await pool.query(
+  const result = await query(
     'SELECT id, study_key, parent_id, author, content, created_at FROM study_posts ORDER BY created_at DESC LIMIT $1',
     [limit]
   );
@@ -394,7 +480,7 @@ async function getCommentNodes(limit = 500) {
 
 // Get comment edges (parent-child relationships from study_posts)
 async function getCommentEdges() {
-  const result = await pool.query(
+  const result = await query(
     'SELECT id, parent_id FROM study_posts WHERE parent_id IS NOT NULL'
   );
 
@@ -409,48 +495,58 @@ async function getCommentEdges() {
 
 // Get related_to edges by analyzing file/submission keyword and category similarity
 async function getRelatedToEdges() {
-  // For files that have content we can analyze, find related files
-  // This is a lightweight approach: check if files share similar category tags or keywords
   const edges = [];
+  const MAX_TOTAL_EDGES = 100;
+  const MAX_PER_CATEGORY = 20;
 
   try {
-    // Get all file nodes
     const files = await getFileNodes(100);
 
-    // Simple keyword-based relation: files in same category with similar names
-    for (let i = 0; i < files.length; i++) {
-      for (let j = i + 1; j < files.length; j++) {
-        const f1 = files[i];
-        const f2 = files[j];
+    const categoryGroups = {};
+    for (const f of files) {
+      const cat = f.metadata?.category || '';
+      if (!categoryGroups[cat]) {
+        categoryGroups[cat] = [];
+      }
+      categoryGroups[cat].push(f);
+    }
 
-        // Check if same category
-        const cat1 = f1.metadata?.category || '';
-        const cat2 = f2.metadata?.category || '';
+    for (const cat of Object.keys(categoryGroups)) {
+      const groupFiles = categoryGroups[cat];
+      let groupEdges = 0;
 
-        // Check for keyword overlap in filename
-        const words1 = new Set((f1.label || '').toLowerCase().split(/[\s_-]/));
-        const words2 = new Set((f2.label || '').toLowerCase().split(/[\s_-]/));
-        const overlap = [...words1].filter(w => w.length > 2 && words2.has(w));
+      for (let i = 0; i < groupFiles.length && groupEdges < MAX_PER_CATEGORY; i++) {
+        for (let j = i + 1; j < groupFiles.length && groupEdges < MAX_PER_CATEGORY; j++) {
+          const f1 = groupFiles[i];
+          const f2 = groupFiles[j];
 
-        if (overlap.length >= 2) {
-          // Strong keyword relation
-          edges.push({
-            id: makeEdgeId(f1.id, f2.id, RELATIONSHIP_TYPES.RELATED_TO),
-            source: f1.id,
-            target: f2.id,
-            type: RELATIONSHIP_TYPES.RELATED_TO,
-            weight: 0.6 + (overlap.length * 0.05)
-          });
-        } else if (cat1 && cat1 === cat2) {
-          // Same category only - weaker
-          edges.push({
-            id: makeEdgeId(f1.id, f2.id, RELATIONSHIP_TYPES.RELATED_TO),
-            source: f1.id,
-            target: f2.id,
-            type: RELATIONSHIP_TYPES.RELATED_TO,
-            weight: 0.3
-          });
+          const words1 = new Set((f1.label || '').toLowerCase().split(/[\s_-]/));
+          const words2 = new Set((f2.label || '').toLowerCase().split(/[\s_-]/));
+          const overlap = [...words1].filter(w => w.length > 2 && words2.has(w));
+
+          if (overlap.length >= 2) {
+            edges.push({
+              id: makeEdgeId(f1.id, f2.id, RELATIONSHIP_TYPES.RELATED_TO),
+              source: f1.id,
+              target: f2.id,
+              type: RELATIONSHIP_TYPES.RELATED_TO,
+              weight: 0.6 + (overlap.length * 0.05)
+            });
+            groupEdges++;
+          } else if (cat) {
+            edges.push({
+              id: makeEdgeId(f1.id, f2.id, RELATIONSHIP_TYPES.RELATED_TO),
+              source: f1.id,
+              target: f2.id,
+              type: RELATIONSHIP_TYPES.RELATED_TO,
+              weight: 0.3
+            });
+            groupEdges++;
+          }
+
+          if (edges.length >= MAX_TOTAL_EDGES) break;
         }
+        if (edges.length >= MAX_TOTAL_EDGES) break;
       }
     }
   } catch (e) {
@@ -476,7 +572,7 @@ async function getAllEdgesRaw() {
 // Add a custom graph relationship
 async function addGraphRelation(sourceId, targetId, type, createdBy = 'anonymous') {
   const id = `rel_${crypto.randomBytes(8).toString('hex')}`;
-  await pool.query(
+  await query(
     `INSERT INTO graph_relations (id, source_id, target_id, relationship_type, created_by)
      VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (source_id, target_id, relationship_type) DO UPDATE SET id = $1`,
@@ -493,7 +589,7 @@ async function addGraphRelation(sourceId, targetId, type, createdBy = 'anonymous
 
 // Get custom graph relationship edges
 async function getGraphRelationEdges() {
-  const result = await pool.query('SELECT * FROM graph_relations');
+  const result = await query('SELECT * FROM graph_relations');
   return result.rows.map(r => {
     // Normalize source_id to graph node format (file_<id> for quick upload files)
     let sourceId = r.source_id;
@@ -524,7 +620,7 @@ async function saveStudyEntities({ fileId, fileName, username, entities }) {
       const edgeId = `edge_${sourceNodeId}_${nodeId}`;
 
       // Upsert the entity node
-      await pool.query(`
+      await query(`
         INSERT INTO graph_relations (id, source_id, target_id, relationship_type, created_by)
         VALUES ($1, $2, $3, $4, $5)
         ON CONFLICT (source_id, target_id, relationship_type) DO NOTHING
@@ -538,7 +634,7 @@ async function saveStudyEntities({ fileId, fileName, username, entities }) {
 
 // Get study entities for a user
 async function getStudyEntities(username) {
-  const result = await pool.query(`
+  const result = await query(`
     SELECT DISTINCT ON (target_id)
       target_id as id,
       source_id as file_id,
@@ -569,12 +665,12 @@ async function getStudyEntities(username) {
 // Get graph stats
 async function getGraphStats() {
   const [users, submissions, files, votes, edits, posts] = await Promise.all([
-    pool.query('SELECT COUNT(*) as count FROM users'),
-    pool.query('SELECT COUNT(*) as count FROM submissions'),
-    pool.query('SELECT COUNT(*) as count FROM user_files'),
-    pool.query('SELECT COUNT(*) as count FROM votes'),
-    pool.query('SELECT COUNT(*) as count FROM edits'),
-    pool.query('SELECT COUNT(*) as count FROM study_posts')
+    query('SELECT COUNT(*) as count FROM users'),
+    query('SELECT COUNT(*) as count FROM submissions'),
+    query('SELECT COUNT(*) as count FROM user_files'),
+    query('SELECT COUNT(*) as count FROM votes'),
+    query('SELECT COUNT(*) as count FROM edits'),
+    query('SELECT COUNT(*) as count FROM study_posts')
   ]);
 
   // Count AI studies from filesystem
@@ -593,7 +689,7 @@ async function getGraphStats() {
   } catch (e) { /* ignore */ }
 
   // Count categories from submissions
-  const categories = await pool.query(
+  const categories = await query(
     'SELECT COUNT(DISTINCT category) as count FROM submissions WHERE category IS NOT NULL AND category != \'\''
   );
 
@@ -644,7 +740,7 @@ async function getNodeById(nodeId) {
   try {
     switch (type) {
       case ENTITY_TYPES.USER: {
-        const result = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
+        const result = await query('SELECT * FROM users WHERE id = $1', [id]);
         if (result.rows.length === 0) return null;
         const u = result.rows[0];
         return {
@@ -652,13 +748,13 @@ async function getNodeById(nodeId) {
           type: ENTITY_TYPES.USER,
           label: u.name || u.id,
           subtitle: u.provider,
-          metadata: { avatar: u.avatar, provider: u.provider, email: u.email },
+          metadata: { avatar: u.avatar, provider: u.provider },
           createdAt: u.created_at,
           updatedAt: u.created_at
         };
       }
       case ENTITY_TYPES.SUBMISSION: {
-        const result = await pool.query('SELECT * FROM submissions WHERE id = $1', [id]);
+        const result = await query('SELECT * FROM submissions WHERE id = $1', [id]);
         if (result.rows.length === 0) return null;
         const s = result.rows[0];
         return {
@@ -678,7 +774,7 @@ async function getNodeById(nodeId) {
         };
       }
       case ENTITY_TYPES.FILE: {
-        const result = await pool.query('SELECT * FROM user_files WHERE id = $1', [id]);
+        const result = await query('SELECT * FROM user_files WHERE id = $1', [id]);
         if (result.rows.length === 0) return null;
         const f = result.rows[0];
         return {
@@ -697,7 +793,7 @@ async function getNodeById(nodeId) {
         };
       }
       case ENTITY_TYPES.COMMENT: {
-        const result = await pool.query('SELECT * FROM study_posts WHERE id = $1', [id]);
+        const result = await query('SELECT * FROM study_posts WHERE id = $1', [id]);
         if (result.rows.length === 0) return null;
         const p = result.rows[0];
         return {
@@ -857,7 +953,7 @@ async function getGraph({ types, center, depth = 1, limit = 500, filter }) {
   // Fetch ai_entity nodes from graph_relations
   const entityTypes = types ? types.split(',').map(t => t.trim()) : null;
   if (!entityTypes || entityTypes.includes('ai_entity')) {
-    const aiEntityRows = await pool.query(`
+    const aiEntityRows = await query(`
       SELECT DISTINCT ON (target_id)
         target_id as id,
         split_part(target_id, ':', 2) as entity_type,
@@ -882,6 +978,40 @@ async function getGraph({ types, center, depth = 1, limit = 500, filter }) {
         metadata: { entityType: row.entity_type, source: 'ai_extraction' }
       });
     }
+  }
+
+  // ── file → studied → ai_study: the one relationship this data really has ──
+  //
+  // It was never written down anywhere. The 14 stored edges all pointed at
+  // ids that are not nodes (`file_audit-file-1`, `user_127.0.0.1`), and the
+  // both-endpoints filter below discarded every one — so the page drew 45
+  // disconnected dots and called it a graph. Deriving the edge from the data
+  // we do have means it cannot dangle: it is built from a node that exists.
+  //
+  // Second rule in the same pass: a study whose file no longer exists is
+  // dropped. Two of the five study files on disk (`test.txt`,
+  // `test-upload.txt`) belong to uploads that were deleted, and rendering
+  // them produced exactly the orphan nodes people read as "messy".
+  const _norm = s => String(s || '').replace(/[ ()]/g, '_');
+  const _fileByNorm = new Map();
+  for (const n of allNodes) {
+    if (n.type === ENTITY_TYPES.FILE) _fileByNorm.set(_norm(n.label), n.id);
+  }
+  const _orphanStudies = new Set();
+  for (const n of allNodes) {
+    if (n.type !== ENTITY_TYPES.AI_STUDY) continue;
+    const target = _fileByNorm.get(_norm(n.label));
+    if (!target) { _orphanStudies.add(n.id); continue; }
+    allEdges.push({
+      id: `studied_${target}_${n.id}`,
+      source: target,
+      target: n.id,
+      type: RELATIONSHIP_TYPES.STUDIED,
+      weight: 1
+    });
+  }
+  if (_orphanStudies.size) {
+    allNodes = allNodes.filter(n => !_orphanStudies.has(n.id));
   }
 
   // Filter by types if specified
