@@ -506,7 +506,7 @@ _dl_soft() {
 }
 
 _bootstrap_python_macos() {
-    printf '  %s!%s no Python 3 on this Mac — it only ships Python 2.7%s\n' "$YLW" "$RST"
+    printf '  %s!%s no Python 3 on this Mac — it only ships Python 2.7%s\n' "$YLW" "$RST" "$RST"
     printf '    %sblnq needs Python 3.8+, installing one now%s\n\n' "$DIM" "$RST"
 
     # ── route 1: system-wide, straight from python.org ──────────────────
@@ -671,10 +671,17 @@ _install_sandbox() {
         _warn "could not install bubblewrap — volunteer mode stays refused"
         return 1
     fi
-    # macOS: a docker runtime is a VM — print the routes, never surprise-install
-    printf '  %son macOS, volunteer mode needs a docker runtime — run when ready:\n' "$DIM" "$RST"
-    printf '    %sbrew install colima docker && colima start%s\n' "$CYN" "$RST"
-    printf '    %s…or install OrbStack (orbstack.dev) / Docker Desktop (docker.com)%s\n' "$DIM" "$RST"
+    # macOS: a container runtime is a VM — print the routes, never
+    # surprise-install one. `blnq docker` does the detecting: it knows which
+    # runtime this OS can actually run (colima needs 13+, Docker Desktop
+    # 10.15+, and older than that runs nothing) and picks MacPorts or
+    # Homebrew for colima when either is installed.
+    printf '  %son macOS, volunteer mode needs a container runtime — run when ready:%s\n' "$DIM" "$RST"
+    printf '    %sblnq docker%s                      # detects the right route for this Mac\n' "$CYN" "$RST"
+    printf '      %smacOS 13+       %scolima via MacPorts/Homebrew (headless, no license)\n' "$BLD" "$RST"
+    printf '      %smacOS 10.15–12  %sDocker Desktop\n' "$BLD" "$RST"
+    printf '      %solder than 10.15 %snothing runs there — blnq says so instead of trying\n' "$BLD" "$RST"
+    printf '    %s…or install OrbStack (orbstack.dev) / Docker Desktop yourself%s\n' "$CYN" "$RST"
     return 1
 }
 
@@ -907,7 +914,7 @@ if should_install_llm; then
   else
     _warn "no LLM backend installed — ${APP} will use the API gateway"
     printf '    %sto install later:%s curl -sSL %s/install.sh | bash -s -- --with-llm\n' "$DIM" "$RST" "$HUB"
-    printf '    %sor manually:%s https://ollama.com/download  ·  https://github.com/ggerganov/llama.cpp/releases\n\n'
+    printf '    %sor manually:%s https://ollama.com/download  ·  https://github.com/ggerganov/llama.cpp/releases\n\n' "$CYN" "$RST"
   fi
 fi
 
@@ -1009,7 +1016,7 @@ if [[ "$CLI_OK" -eq 1 ]]; then
     printf '  %s✓%s blnq is on your PATH — run it in a moment\n' "$GRN" "$RST"
 else
     printf '  %s✗%s blnq is NOT runnable yet — %s\n' "$YLW" "$RST" "$CLI_WHY"
-    printf '  %sto fix it right now, run one of these:\n' "$BLD" "$RST"
+    printf '  %sto fix it right now, run one of these:%s\n' "$BLD" "$RST"
     if [[ -n "$PATH_RC" && -f "$PATH_RC" ]]; then
         printf '      %ssource %s%s          # then: blnq --help\n' "$CYN" "$PATH_RC" "$RST"
     fi

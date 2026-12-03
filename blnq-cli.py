@@ -54,6 +54,7 @@ import http.cookiejar as cookiejar
 import io
 import json
 import os
+import platform
 import re
 import secrets
 import select
@@ -3829,6 +3830,70 @@ def _install_blnq_scope(scope: str) -> None:
     ok("done — open a new terminal if `blnq` isn't found in this one")
 
 
+# ── macOS: which container runtime can THIS Mac actually run? ───────────
+# Version floors, taken from the vendors' own docs (checked 2026-12-03):
+#   colima        macOS 13+   (colima.run FAQ: "Colima requires macOS 13")
+#   lima          macOS 11+   (lima-vm/lima discussion #923)
+#   Docker Desktop macOS 10.15+ (Intel builds; Virtualization.framework is 11+)
+# A Mac older than 10.15 — High Sierra, Mojave — can run NONE of them: the
+# container era never reached it, and no package manager changes that. We
+# say so instead of downloading a 600MB dmg that cannot launch (which is
+# exactly what `blnq docker` used to do on eden, 10.13.6, 2026-12-03).
+#
+# The route decision is pure so it can be tested off-Mac.
+def _parse_macos_version(s: str) -> tuple[int, ...]:
+    """("10.13.6") -> (10, 13, 6). Empty tuple when we cannot tell."""
+    try:
+        return tuple(int(x) for x in str(s).split(".") if x.strip().isdigit())
+    except Exception:
+        return ()
+
+
+def _macos_runtime_route(ver: tuple[int, ...], *, has_port: bool = False,
+                         has_brew: bool = False, docker_ok: bool = False) -> str:
+    """Which install route to take on macOS: one of
+      "already"          a runtime already answers `docker info`
+      "colima-macports"  colima + docker client from MacPorts (macOS 13+)
+      "colima-brew"      colima + docker client from Homebrew  (macOS 13+)
+      "docker-desktop"   the Docker Desktop dmg (macOS 10.15+)
+      "unsupported"      this OS cannot run any of them — say so, don't try
+    """
+    if docker_ok:
+        return "already"
+    if not ver:
+        # macOS version unknown → keep the historical behaviour and try the
+        # dmg; its own launch errors are still better than refusing blind.
+        return "docker-desktop"
+    if ver >= (13,) and has_port:
+        return "colima-macports"
+    if ver >= (13,) and has_brew:
+        return "colima-brew"
+    if ver >= (10, 15):
+        return "docker-desktop"
+    return "unsupported"
+
+
+def _macports_bin() -> str | None:
+    """MacPorts' `port`, on PATH or in its default prefix (/opt/local/bin).
+    `curl|bash` and non-login shells usually do NOT have /opt/local/bin."""
+    p = _find_exe("port")
+    if p:
+        return p
+    for c in ("/opt/local/bin/port", "/usr/local/bin/port"):
+        if Path(c).exists():
+            return c
+    return None
+
+
+def _brew_bin() -> str | None:
+    p = _find_exe("brew")
+    if p:
+        return p
+    for c in ("/opt/homebrew/bin/brew", "/usr/local/bin/brew"):
+        if Path(c).exists():
+            return c
+    return None
+
 def cmd_install(args) -> None:
     """Install something. Jails so volunteer mode can run: `blnq install sandbox`
     picks the best jail for this OS (bubblewrap on Linux, colima+docker on
@@ -3876,6 +3941,63 @@ def cmd_install(args) -> None:
         # good copy → just started, partial download → re-fetched, stale
         # mount → detached. `blnq install docker` is always the fix.
         #
+        # Which route can THIS Mac actually run? — see _macos_runtime_route.
+        _ver = _parse_macos_version(platform.mac_ver()[0])
+        _route = _macos_runtime_route(_ver, has_port=bool(_macports_bin()),
+                                      has_brew=bool(_brew_bin()),
+                                      docker_ok=_docker_cli_ok())
+        _ver_s = ".".join(str(x) for x in _ver) or "unknown"
+
+        if _route == "unsupported":
+            # High Sierra / Mojave. Say WHY, including the MacPorts trap:
+            # `port install docker` succeeds and gives you a client with no
+            # daemon to talk to — a green install that changes nothing.
+            _pm_note = (
+                "MacPorts is installed here, but its `docker` port is the CLIENT only —\n"
+                "    there is no daemon for this OS, so installing it changes nothing.\n"
+                if _macports_bin() else
+                "No package manager changes this: the runtimes themselves do not support it.\n")
+            die(f"macOS {_ver_s} cannot run a container runtime — containers stop at this OS:\n"
+                "    colima needs macOS 13+  ·  lima 11+  ·  Docker Desktop 10.15+\n"
+                f"    {_pm_note}"
+                "    your options:\n"
+                "      · leave volunteer mode OFF — it already refuses by default (blnq security)\n"
+                "      · run blnq on a Linux box — bubblewrap jails with no VM at all\n"
+                "      · upgrade this Mac to macOS 13+, then: blnq docker")
+
+        if _route in ("colima-macports", "colima-brew"):
+            # Headless and license-free — the right default when a package
+            # manager is already there: no GUI to click, no EULA window,
+            # and it is what `blnq install sandbox` means on macOS 13+.
+            _pm_name = "MacPorts" if _route == "colima-macports" else "Homebrew"
+            _pm_bin = _macports_bin() if _route == "colima-macports" else _brew_bin()
+            _cmds = [_pm_bin, "install", "colima", "docker"]
+            print(f"  macOS {_ver_s} → colima via {_pm_name} "
+                  f"(headless: no GUI, no license click)")
+            _cmd_s = " ".join(_cmds)
+            print(f"    running: {_cmd_s}   (sudo will ask your password)\n")
+            _rc = subprocess.run(_cmds).returncode
+            _SANDBOX_CACHE.pop("docker", None)
+            if _rc != 0 or not _find_exe("colima"):
+                die(f"{_pm_name} could not install colima (exit {_rc})\n"
+                    f"    → try it yourself:   {_cmd_s}\n"
+                    f"    → or the other route: {APP} docker   (Docker Desktop)")
+            print("  starting colima — first run downloads a ~500MB Linux image…")
+            subprocess.run(["colima", "start"], check=False)
+            for _ in range(90):          # first boot + image pull
+                _SANDBOX_CACHE.pop("docker", None)
+                if _docker_cli_ok():
+                    break
+                time.sleep(2)
+            if not _docker_cli_ok():
+                die("colima is installed but `docker` does not answer yet:\n"
+                    "    colima status  ·  colima logs\n"
+                    f"    then re-run: {APP} docker")
+            _img = _DOCKER_IMAGES.get("python")
+            if _img and not _docker_has_image(_img):
+                print(f"  pulling {_img} for the sandbox…")
+                subprocess.run(["docker", "pull", _img], check=False)
+            _finish(f"colima is up — sandbox tier: {_sandbox_tier()}")
         # Copy with `ditto`, NEVER shutil.copytree: copytree flattens the
         # bundle's internal symlinks (Frameworks/Versions/Current → A), which
         # breaks the code signature — macOS then reports "app is damaged".
