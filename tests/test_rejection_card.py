@@ -108,9 +108,16 @@ def main():
     check("reason not sliced at 500 (full length present)",
           LONG_REASON.replace(" ", "\n")[:60].split()[0] in out
           and out.count("classic data-exfiltration pattern") >= 1)
-    check("textwrapped (no line > ~80 cols)",
-          all(len(l) <= 90 for l in out.splitlines()),
-          str([len(l) for l in out.splitlines() if len(l) > 90][:3]))
+    # The "how to act on this" lines embed an absolute path, and macOS temp
+    # paths (/var/folders/…/T/blnq-card-test-…/job.py) are far longer than
+    # /tmp — and must not be wrapped anyway (breaking a path makes it
+    # uncopyable). So measure the WRAPPABLE text: everything except the
+    # lines that carry the temp path.
+    _tmp = tempfile.gettempdir()
+    _toolong = [len(l) for l in out.splitlines()
+                if len(l) > 90 and _tmp not in l]
+    check("textwrapped (no line > ~80 cols, paths exempt)",
+          not _toolong, str(_toolong[:3]))
 
     section(3, "the numbers: local prescan + vs-last diff")
     check("local scan counts shown with danger",
