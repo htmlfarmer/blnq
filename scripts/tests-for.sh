@@ -48,9 +48,14 @@ test_job_runner.py|fast-local|python3 tests/test_job_runner.py|blnq-cli.py
 test_llm_tiers.py|fast-local|python3 tests/test_llm_tiers.py|blnq-cli.py
 test_preflight_signals.py|fast-local|python3 tests/test_preflight_signals.py|blnq-cli.py
 test_rejection_card.py|fast-local|python3 tests/test_rejection_card.py|blnq-cli.py
+test_cli_run_args.py|fast-local|python3 tests/test_cli_run_args.py|blnq-cli.py
+test_cli_stream.py|fast-local|python3 tests/test_cli_stream.py|blnq-cli.py
 test_sharing.py|fast-local|python3 tests/test_sharing.py|blnq-cli.py
 test_uninstall.py|fast-local|python3 tests/test_uninstall.py|blnq-cli.py
 test_update_rollback.py|fast-local|python3 tests/test_update_rollback.py|blnq-cli.py
+test_install_python.sh|fast-local|bash tests/test_install_python.sh|install.sh blnq
+test_path_repair.py|fast-local|python3 tests/test_path_repair.py|blnq-cli.py
+test_transport_labels.py|fast-local|python3 tests/test_transport_labels.py|blnq-cli.py
 test_p2p_cross.py|fast-local|python3 tests/test_p2p_cross.py|blnq-cli.py api/lib/p2pCrypto.js
 test_trust_cross.py|fast-local|python3 tests/test_trust_cross.py|blnq-cli.py api/lib/attest.js
 test_adversarial.js|fast-local|node tests/test_adversarial.js|api/services/safetyCheck.js api/lib/piiScan.js tests/fixtures/unsafe/*
@@ -58,10 +63,13 @@ test_ai_concurrency.js|fast-local|node tests/test_ai_concurrency.js|api/services
 test_attestation_contract.js|fast-local|node tests/test_attestation_contract.js|api/lib/attestation-contract.json
 test_attest_parity.js|fast-local|node tests/test_attest_parity.js|api/lib/attest.js
 test_catalog.js|fast-local|node tests/test_catalog.js|api/lib/catalog.js
+test_keepalive_preflight.js|fast-local|node tests/test_keepalive_preflight.js|api/lib/keepalive.js
 test_egress.js|fast-local|node tests/test_egress.js|api/lib/egressPolicy.js
 test_egress_proxy.js|fast-local|node tests/test_egress_proxy.js|api/services/egressProxy.js
 test_pages_js.js|fast-local|node tests/test_pages_js.js|*.html
 test_run_ordering.js|fast-local|node tests/test_run_ordering.js|api/routes/run.js api/routes/jobs.js
+test_task_queue.js|fast-local|node tests/test_task_queue.js|api/services/taskQueue.js api/migrations/003_tasks.sql
+test_run_stream.js|fast-local|node tests/test_run_stream.js|api/lib/runStream.js api/routes/run.js
 test_safety_check.js|fast-local|node tests/test_safety_check.js|api/services/safetyCheck.js
 test_scan_secrets.py|fast-local|python3 tests/test_scan_secrets.py|scripts/scan_secrets.py
 test_wire.js|fast-local|node tests/test_wire.js|api/lib/wire.js
@@ -69,9 +77,11 @@ test_security_matrix.js|needs-db|node tests/test_security_matrix.js|api/server.j
 test_reaper.py|needs-hub+needs-db|python3 tests/test_reaper.py|api/server.js
 test_human_vote.js|needs-hub+needs-db|BLNQ_HUB=http://127.0.0.1:3099 node tests/test_human_vote.js|api/routes/attest.js api/lib/trust.js api/routes/inspect.js
 e2e_signed_worker.py|needs-hub+needs-db|python3 tests/e2e_signed_worker.py|api/routes/workers.js
+e2e_tasks.py|needs-hub+needs-db|python3 tests/e2e_tasks.py|api/routes/tasks.js api/services/taskQueue.js api/lib/reaper.js tasks.html
 e2e_love.py|needs-hub+needs-db|python3 tests/e2e_love.py|api/routes/*.js
 e2e_collective_v2.py|needs-hub+needs-db|python3 tests/e2e_collective_v2.py|blnq-cli.py api/routes/*.js
 e2e_terminal.py|needs-hub+needs-db|python3 tests/e2e_terminal.py|blnq-cli.py api/routes/*.js
+e2e_run_stream.py|needs-hub+needs-db|python3 tests/e2e_run_stream.py|blnq-cli.py api/routes/run.js api/lib/runStream.js api/services/containerPool.js
 cli_smoke.sh|needs-hub+needs-db|bash tests/cli_smoke.sh|blnq-cli.py api/routes/*.js
 test_p2p_relay.py|needs-hub+needs-db|python3 tests/test_p2p_relay.py|api/routes/p2p.js blnq-cli.py
 test_p2p_direct.py|needs-hub+needs-db|python3 tests/test_p2p_direct.py|api/routes/p2p.js blnq-cli.py
@@ -89,13 +99,13 @@ EOF
 # Source areas with NO automated test today. Listed so `--check` can tell an
 # honest "nothing covers this" from a map that simply forgot to grow.
 UNCOVERED=$(cat <<'EOF'
-install.sh
 install-blnq.sh
 install-blnq.ps1
 blnq.cmd
 scripts/*
 css/*
-api/migrations/*
+api/migrations/001_create_scripts.sql
+api/migrations/002_collective_v2.sql
 EOF
 )
 

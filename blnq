@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# blnq — minimal launcher for the BLNQ.org client CLI.
+# Downloads + installs the client on first run, then execs it.
+#
+# Usage:
+#   blnq --help
+#   blnq start
+#   blnq submissions list
+#
+# Served at https://blnq.org/blnq and installed by install.sh.
+set -euo pipefail
+
+SELF="${BASH_SOURCE[0]:-$0}"
+# macOS ships no GNU readlink -f: if both forms fail we must keep SELF,
+# never end up with an empty path (that resolves the client relative to
+# whatever directory the user happened to be in).
+if [[ -L "$SELF" ]]; then SELF="$(readlink -f "$SELF" 2>/dev/null || readlink "$SELF" 2>/dev/null || echo "$SELF")"; fi
+SELF_DIR="$(cd "$(dirname "$SELF")" 2>/dev/null && pwd || echo "$(dirname "$SELF")")"
+
+case "$SELF_DIR" in
+    */bin) PARENT_LIB="${SELF_DIR%/bin}/lib/blnq" ;;
+    *)     PARENT_LIB="$SELF_DIR" ;;
+esac
+
+CLIENT_URL="${BLNQ_CLIENT_URL:-https://blnq.org/blnq-cli.py}"
+CLIENT_FILE="${BLNQ_CLIENT_FILE:-$PARENT_LIB/blnq-cli.py}"
+
+need_python() {
+    # Prefer a NEWER interpreter when one exists: macOS ships python3.9
+    # forever and never will ship 3.10+, so look for the modern ones first
+    # and fall back to whatever `python3` means here.
+    #
+    # `command -v` alone is not enough — on macOS High Sierra /usr/bin/python3
+    # is the Xcode Command Line Tools stub: it exists, runs nothing, and the
+    # healthcheck below would then blame the hub for the interpreter's own
+    # failure. Require a candidate that EXECUTES code and reports 3.8+.
+    # BLNQ_PYTHON overrides the list (same variable install.sh honours).
+    # Word-splitting over the list is intended. The last candidate is the
+    # private CPython install.sh drops into the prefix on a Mac that had no
+    # Python 3 at all (the no-sudo macOS route).
+    local p
+    local cands="${BLNQ_PYTHON:-python3.13 python3.12 python3.11 python3.10 python3.9 python3.8 python3 /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3 python $PARENT_LIB/python/bin/python3}"
+    for p in $cands; do
+        if command -v "$p" >/dev/null 2>&1 &&
+           "$p" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)' >/dev/null 2>&1; then
+            PY_BIN="$p"
+            return 0
+        fi
+    done
+    echo "[blnq] no working Python 3.8+ found. install one:" >&2
+    echo "       macOS: xcode-select --install · brew install python3 · https://www.python.org/downloads/" >&2
+    echo "       linux: sudo apt install python3" >&2
+    exit 1
+}
+
+ensure_client() {
+    if [[ ! -f "$CLIENT_FILE" ]]; then
+        if ! mkdir -p "$(dirname "$CLIENT_FILE")" 2>/dev/null; then
+            echo "[blnq] cannot write to $(dirname "$CLIENT_FILE") — try:" >&2
+            echo "      curl -sSL https://blnq.org/install.sh | bash -s -- --prefix=\$HOME/.local" >&2
+            exit 1
+        fi
+        echo "[blnq] first run: fetching client from $CLIENT_URL" >&2
+        # Download to .new and healthcheck BEFORE moving it into place: a
+        # file that imports but cannot build its argument parser would
+        # otherwise land here and die on the very first command (v0.6.6).
+        local tmp="$CLIENT_FILE.new"
+        if command -v curl >/dev/null 2>&1; then
+            curl -fsSL "$CLIENT_URL" -o "$tmp"
+        elif command -v wget >/dev/null 2>&1; then
+            wget -qO "$tmp" "$CLIENT_URL"
+        else
+            echo "[blnq] need curl or wget to download the client" >&2
+            exit 1
+        fi
+        # PY_BIN already proved it can execute code (need_python), so a
+        # failure here is the download's fault — surface what the healthcheck
+        # actually said instead of only "the hub is broken".
+        local hc_out="" hc_rc=0
+        hc_out="$("$PY_BIN" "$tmp" --healthcheck 2>&1)" || hc_rc=$?
+        if [[ $hc_rc -ne 0 ]]; then
+            rm -f "$tmp"
+            hc_out="$(printf '%s\n' "$hc_out" | grep -v '^[[:space:]]*$' | tail -n 1 | cut -c 1-300)"
+            echo "[blnq] downloaded client failed its healthcheck (it cannot start)" >&2
+            if [[ -n "$hc_out" ]]; then
+                echo "       client said: $hc_out" >&2
+            fi
+            echo "       the hub may be serving a broken build — try again in a minute" >&2
+            exit 1
+        fi
+        mv -f "$tmp" "$CLIENT_FILE"
+        chmod 0755 "$CLIENT_FILE"
+    fi
+}
+
+need_python
+ensure_client
+exec "$PY_BIN" "$CLIENT_FILE" "$@"
