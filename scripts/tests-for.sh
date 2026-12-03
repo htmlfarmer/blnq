@@ -56,6 +56,7 @@ test_update_rollback.py|fast-local|python3 tests/test_update_rollback.py|blnq-cl
 test_install_python.sh|fast-local|bash tests/test_install_python.sh|install.sh blnq
 test_path_repair.py|fast-local|python3 tests/test_path_repair.py|blnq-cli.py
 test_transport_labels.py|fast-local|python3 tests/test_transport_labels.py|blnq-cli.py
+test_metrics_macos.py|fast-local|python3 tests/test_metrics_macos.py|blnq-cli.py
 test_p2p_cross.py|fast-local|python3 tests/test_p2p_cross.py|blnq-cli.py api/lib/p2pCrypto.js
 test_trust_cross.py|fast-local|python3 tests/test_trust_cross.py|blnq-cli.py api/lib/attest.js
 test_adversarial.js|fast-local|node tests/test_adversarial.js|api/services/safetyCheck.js api/lib/piiScan.js tests/fixtures/unsafe/*

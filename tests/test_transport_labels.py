@@ -78,6 +78,13 @@ check("socket.timeout → network error",
 check("plain ConnectionError → network error",
       cli._transport_error(ConnectionResetError(104, "Connection reset"))
       .startswith("network error"))
+check("URLError wrapping a missing file → local error",
+      cli._transport_error(urllib.error.URLError(
+          FileNotFoundError(2, "No such file", "/x/api/attest/subject/abc")))
+      .startswith("local error"))
+check("URLError wrapping a timeout → network error",
+      cli._transport_error(urllib.error.URLError("timed out"))
+      .startswith("network error"))
 
 print("2. blnq debug blames the right thing for the real-world string")
 MISLEADING = ("network error: [Errno 13] Permission denied: "

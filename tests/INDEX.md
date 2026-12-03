@@ -48,7 +48,7 @@ to the area they cover.
 | `api/services/egressProxy.js` | `test_egress_network.js`, `test_egress_proxy.js` |
 | `api/services/safetyCheck.js` | `test_adversarial.js`, `test_safety_check.js` |
 | `api/services/taskQueue.js` | `e2e_tasks.py`, `test_task_queue.js` |
-| `blnq-cli.py` | `cli_smoke.sh`, `e2e_collective_v2.py`, `e2e_run_stream.py`, `e2e_terminal.py`, `test_authz.py`, `test_bwrap_jail.py`, `test_cli_parser.py`, `test_cli_run_args.py`, `test_cli_stream.py`, `test_hub_portal.py`, `test_job_runner.py`, `test_llm_tiers.py`, `test_p2p_cross.py`, `test_p2p_direct.py`, `test_p2p_relay.py`, `test_path_repair.py`, `test_preflight_signals.py`, `test_rejection_card.py`, `test_sharing.py`, `test_transport_labels.py`, `test_trust_cross.py`, `test_uninstall.py`, `test_update_rollback.py` |
+| `blnq-cli.py` | `cli_smoke.sh`, `e2e_collective_v2.py`, `e2e_run_stream.py`, `e2e_terminal.py`, `test_authz.py`, `test_bwrap_jail.py`, `test_cli_parser.py`, `test_cli_run_args.py`, `test_cli_stream.py`, `test_hub_portal.py`, `test_job_runner.py`, `test_llm_tiers.py`, `test_metrics_macos.py`, `test_p2p_cross.py`, `test_p2p_direct.py`, `test_p2p_relay.py`, `test_path_repair.py`, `test_preflight_signals.py`, `test_rejection_card.py`, `test_sharing.py`, `test_transport_labels.py`, `test_trust_cross.py`, `test_uninstall.py`, `test_update_rollback.py` |
 | `blnq` | `test_install_python.sh` |
 | `css/*.css` | `e2e_site.js` |
 | `*.html` | `e2e_site.js`, `static_server.js`, `test_pages_js.js` |
@@ -80,6 +80,7 @@ to the area they cover.
 | `test_install_python.sh` | fast-local | `bash tests/test_install_python.sh` | install.sh blnq |
 | `test_path_repair.py` | fast-local | `python3 tests/test_path_repair.py` | blnq-cli.py |
 | `test_transport_labels.py` | fast-local | `python3 tests/test_transport_labels.py` | blnq-cli.py |
+| `test_metrics_macos.py` | fast-local | `python3 tests/test_metrics_macos.py` | blnq-cli.py |
 | `test_p2p_cross.py` | fast-local | `python3 tests/test_p2p_cross.py` | blnq-cli.py api/lib/p2pCrypto.js |
 | `test_trust_cross.py` | fast-local | `python3 tests/test_trust_cross.py` | blnq-cli.py api/lib/attest.js |
 | `test_adversarial.js` | fast-local | `node tests/test_adversarial.js` | api/services/safetyCheck.js api/lib/piiScan.js tests/fixtures/unsafe/* |

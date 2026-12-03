@@ -1736,6 +1736,12 @@ def _transport_error(e: BaseException) -> str:
     asked whether blnq.org was up, sending the user to debug a VPN that was
     never involved (2026-12-03, eden). Filesystem failures must say so.
     """
+    # urlopen wraps EVERYTHING in URLError, so a local miss arrives as
+    # URLError(reason=FileNotFoundError) — a file:// hub missing a path was
+    # reported as "network error: No such file or directory" (seen with
+    # BLNQ_HUB=file://…, 2026-12-03). Unwrap it, then classify the cause.
+    if isinstance(e, urllib.error.URLError) and isinstance(e.reason, OSError):
+        e = e.reason
     if isinstance(e, (PermissionError, FileNotFoundError, IsADirectoryError,
                       BlockingIOError)):
         return f"local error: {e}"
@@ -2127,6 +2133,63 @@ def _meminfo_kb() -> dict:
             k, _, v = line.partition(":"); out[k.strip()] = v.strip().split()[0]
     except OSError: pass
     return out
+# macOS has no /proc, so _collect_metrics() returned no memory numbers at
+# all and `blnq doctor` printed "mem: ?/? MB (?%)" on every Mac — seen on
+# 10.13.6 (2026-12-03). Parsers are pure so they can be tested off-Mac;
+# the wrappers below just run the two commands that produce the input.
+def _parse_vm_stat(text: str, memsize_bytes: int) -> tuple[int, int] | None:
+    """(total_kb, available_kb) from `vm_stat` output + `hw.memsize`.
+
+    "available" = free + inactive + speculative pages: the set macOS itself
+    treats as reclaimable (what `memory_pressure` counts). This is a health
+    snapshot, not memory accounting — close enough to stop guessing, and it
+    never claims to be more precise than it is."""
+    if not re.search(r"^Pages free:", text, re.M):
+        return None
+    m = re.search(r"page size of (\d+) bytes", text)
+    page = int(m.group(1)) if m else 4096
+
+    def pages(label: str) -> int:
+        mm = re.search(rf"^{re.escape(label)}:\s+(\d+)", text, re.M)
+        return int(mm.group(1)) if mm else 0
+
+    total = int(memsize_bytes or 0)
+    if total <= 0:
+        return None
+    avail = min(total, (pages("Pages free") + pages("Pages inactive") +
+                        pages("Pages speculative")) * page)
+    return (total // 1024, avail // 1024)
+
+
+def _mac_mem_kb() -> tuple[int, int] | None:
+    """(total_kb, available_kb) on macOS, or None when sysctl/vm_stat fail."""
+    try:
+        size = subprocess.run(["sysctl", "-n", "hw.memsize"],
+                              capture_output=True, text=True, timeout=5)
+        vs = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5)
+        if size.returncode != 0 or vs.returncode != 0:
+            return None
+        return _parse_vm_stat(vs.stdout, int(size.stdout.strip()))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def _parse_boottime(text: str) -> int | None:
+    """Boot epoch from `sysctl -n kern.boottime` ("{ sec = 1764…, usec = … }")."""
+    m = re.search(r"sec\s*=\s*(\d+)", text)
+    return int(m.group(1)) if m else None
+
+
+def _mac_uptime_s() -> int | None:
+    try:
+        r = subprocess.run(["sysctl", "-n", "kern.boottime"],
+                           capture_output=True, text=True, timeout=5)
+        if r.returncode != 0:
+            return None
+        boot = _parse_boottime(r.stdout)
+        return max(0, int(time.time()) - boot) if boot else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
 
 def _disk(path: str) -> str:
     try:
@@ -2229,6 +2292,9 @@ def _collect_metrics() -> dict:
         if not total and IS_WIN:
             wm = _win_mem_mb()
             if wm: total, avail = wm[0] * 1024, wm[1] * 1024
+        if not total and IS_MAC:   # no /proc on a Mac — see _parse_vm_stat
+            dm = _mac_mem_kb()
+            if dm: total, avail = dm
         if total:
             m["mem_total_mb"] = total // 1024
             m["mem_avail_mb"] = avail // 1024
@@ -2254,6 +2320,9 @@ def _collect_metrics() -> dict:
     except (OSError, ValueError, IndexError): pass
     if "uptime_s" not in m and IS_WIN:
         up = _win_uptime_s()
+        if up is not None: m["uptime_s"] = up
+    if "uptime_s" not in m and IS_MAC:   # /proc/uptime is Linux-only too
+        up = _mac_uptime_s()
         if up is not None: m["uptime_s"] = up
     gpus = _gpu_info()
     if gpus:
