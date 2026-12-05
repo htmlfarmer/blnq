@@ -59,6 +59,7 @@ test_transport_labels.py|fast-local|python3 tests/test_transport_labels.py|blnq-
 test_metrics_macos.py|fast-local|python3 tests/test_metrics_macos.py|blnq-cli.py
 test_macos_runtime.py|fast-local|python3 tests/test_macos_runtime.py|blnq-cli.py
 test_printf_args.py|fast-local|python3 tests/test_printf_args.py|install.sh blnq install-blnq.sh
+test_autostart.py|fast-local|python3 tests/test_autostart.py|blnq-cli.py
 test_p2p_cross.py|fast-local|python3 tests/test_p2p_cross.py|blnq-cli.py api/lib/p2pCrypto.js
 test_trust_cross.py|fast-local|python3 tests/test_trust_cross.py|blnq-cli.py api/lib/attest.js
 test_adversarial.js|fast-local|node tests/test_adversarial.js|api/services/safetyCheck.js api/lib/piiScan.js tests/fixtures/unsafe/*

@@ -6712,6 +6712,22 @@ def _ast_profile_line() -> str:
     )
 
 
+def _ast_profile_files() -> list:
+    """Every profile file the autostart block could live in — ONE list for
+    on, off and status.
+
+    They used to disagree: `on` wrote to the first existing of (.profile,
+    .bash_profile, .bashrc, .zprofile, .zshrc), while `off` and `status`
+    looked ONLY at ~/.profile. On a Mac (no ~/.profile) that meant `autostart
+    on` succeeded, `off` then said "nothing was installed" with the block
+    still there, and `status` said "not set". Found on eden, 2026-12-05.
+    """
+    home = Path.home()
+    return [home / n for n in (".profile", ".bash_profile", ".bash_login",
+                               ".bashrc", ".zprofile", ".zshrc")
+            if (home / n).exists()]
+
+
 def _ast_installed() -> dict:
     """Which tiers are currently in place."""
     found = {}
@@ -6719,9 +6735,9 @@ def _ast_installed() -> dict:
     found["systemd-user"] = AST_SYSTEMD_USER.exists()
     found["xdg"] = AST_XDG.exists()
     try:
-        prof = Path.home() / ".profile"
-        found["profile"] = prof.exists() and "blnq autostart on" in prof.read_text(
-            errors="replace")
+        found["profile"] = any(
+            "blnq autostart on" in f.read_text(errors="replace")
+            for f in _ast_profile_files())
     except OSError:
         found["profile"] = False
     return found
@@ -6791,25 +6807,27 @@ def cmd_autostart(args) -> None:
             except OSError:
                 pass
         try:
-            prof = Path.home() / ".profile"
-            if prof.exists():
+            # Scan EVERY candidate, not just ~/.profile — otherwise off can
+            # never remove what on wrote (see _ast_profile_files).
+            for prof in _ast_profile_files():
                 txt = prof.read_text(errors="replace")
-                if "blnq autostart on" in txt:
-                    # Remove only OUR block: from our marker to the next blank
-                    # line that follows the closing `esac`. Never rewrite the
-                    # rest of someone's profile — that file is theirs.
-                    lines = txt.splitlines(keepends=True)
-                    out, i, dropping = [], 0, False
-                    while i < len(lines):
-                        if "blnq autostart on" in lines[i]:
-                            dropping = True
-                        if dropping and lines[i].strip() == "esac":
-                            dropping = False; i += 1; continue
-                        if not dropping:
-                            out.append(lines[i])
-                        i += 1
-                    prof.write_text("".join(out))
-                    removed.append("profile")
+                if "blnq autostart on" not in txt:
+                    continue
+                # Remove only OUR block: from the marker to the closing
+                # `esac`. Never rewrite the rest of someone's profile —
+                # that file is theirs.
+                lines = txt.splitlines(keepends=True)
+                out, i, dropping = [], 0, False
+                while i < len(lines):
+                    if "blnq autostart on" in lines[i]:
+                        dropping = True
+                    if dropping and lines[i].strip() == "esac":
+                        dropping = False; i += 1; continue
+                    if not dropping:
+                        out.append(lines[i])
+                    i += 1
+                prof.write_text("".join(out))
+                removed.append(prof.name)
         except OSError:
             pass
         if removed:
@@ -6893,13 +6911,10 @@ def cmd_autostart(args) -> None:
         return
 
     # profile — the universal fallback
-    prof = Path.home() / ".profile"
-    if not prof.exists():
-        for cand in (".bash_profile", ".bashrc", ".zprofile", ".zshrc"):
-            p = Path.home() / cand
-            if p.exists():
-                prof = p
-                break
+    # Same file list as off/status — they must agree or `off` can never
+    # undo `on` (the bug this replaced: on→.bash_profile, off→nothing).
+    _files = _ast_profile_files()
+    prof = _files[0] if _files else Path.home() / ".profile"
     try:
         existing = prof.read_text(errors="replace") if prof.exists() else ""
         if "blnq autostart on" in existing:
