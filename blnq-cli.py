@@ -1969,6 +1969,17 @@ def _atomic_write(path: Path, data: bytes) -> None:
             try: os.unlink(tmp.name)
             except OSError: pass
 
+def _healthcheck_ok(path: Path) -> bool:
+    """True when this file can build its parser — the same gate a candidate
+    must pass. Used only on the FAILURE path, so the cost (a ~0.2s spawn)
+    is paid only when something has already gone wrong."""
+    try:
+        return subprocess.run([sys.executable, str(path), "--healthcheck"],
+                              capture_output=True, timeout=10).returncode == 0
+    except Exception:
+        return False
+
+
 def _apply_update(data: bytes, expected_sha256=None, source: str = "") -> tuple:
     """Atomic swap with rollback. Returns (ok: bool, msg: str, target: Path).
 
@@ -2003,7 +2014,15 @@ def _apply_update(data: bytes, expected_sha256=None, source: str = "") -> tuple:
             # Preserve the FAILED new file as .bad for inspection.
             try: shutil.move(str(new), str(bad))
             except OSError: pass
-            if bak.exists():
+            # The live target was NEVER touched by this attempt — only .new
+            # was written — so it is still the version that worked a moment
+            # ago. Restoring .bak over it anyway DOWNGRADED a good client to
+            # whatever stale backup happened to exist: .bak is written only
+            # ONCE (first update), so it can be arbitrarily old. Seen on
+            # eden, 2026-12-05 — a refused hub candidate turned 0.6.10 back
+            # into 0.6.9. Reach for .bak only when the target itself cannot
+            # run (i.e. the file we were trying to protect is already broken).
+            if not _healthcheck_ok(target) and bak.exists():
                 try: shutil.copy2(bak, target)
                 except OSError: pass
             return (False, f"healthcheck failed (rc={proc.returncode}, source={source})", target)

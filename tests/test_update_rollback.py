@@ -185,10 +185,48 @@ def case_e_healthcheck_flag():
     return True, ""
 
 
+def case_c2_refused_update_never_downgrades():
+    """A refused update must leave the working target alone.
+
+    .bak is written only ONCE (on the first update), so it can hold an
+    arbitrarily old copy. The old code restored .bak whenever a candidate
+    failed its healthcheck — even though the live target had never been
+    touched — which turned a working 0.6.10 back into 0.6.9 on eden
+    (2026-12-05) the moment a broken hub candidate was refused."""
+    with tempfile.TemporaryDirectory() as td:
+        tmpdir = Path(td)
+        target, original = _setup_workspace(tmpdir)
+        # .bak already exists from an EARLIER update and holds stale bytes
+        stale = b"#!/usr/bin/env python3\n# STALE old version\n"
+        bak = target.with_suffix(target.suffix + ".bak")
+        bak.write_bytes(stale)
+        with _isolated_install_dir(target.parent):
+            new_data = _make_fake_cli(rc=1)   # candidate fails healthcheck
+            ok, msg, _ = _apply_update(
+                new_data,
+                expected_sha256=hashlib.sha256(new_data).hexdigest(),
+                source="test")
+        if ok:
+            return False, f"expected ok=False, got {msg!r}"
+        if target.read_bytes() == stale:
+            return False, "target was rolled back to the STALE .bak — a refused update downgraded a working client"
+        if target.read_bytes() != original:
+            return False, ("target changed at all — a refused update must not touch the working file: "
+                           f"{target.read_bytes()[:48]!r}")
+        if bak.read_bytes() != stale:
+            return False, ".bak (last known-good from an earlier run) must be preserved as-is"
+        bad = target.with_suffix(target.suffix + ".bad")
+        if not bad.exists():
+            return False, ".bad should be retained for inspection"
+        if bad.read_bytes() != new_data:
+            return False, ".bad should contain the failed candidate"
+    return True, ""
+
 CASES = [
     ("A. happy path (sha OK + healthcheck pass)", case_a_happy_path),
     ("B. sha256 mismatch",                       case_b_sha_mismatch),
     ("C. healthcheck fail → rollback",           case_c_healthcheck_fail),
+    ("C2. refused update never downgrades",      case_c2_refused_update_never_downgrades),
     ("D. _parse_ver tuple compare",              case_d_parse_ver),
     ("E. --healthcheck flag emits JSON",         case_e_healthcheck_flag),
 ]
